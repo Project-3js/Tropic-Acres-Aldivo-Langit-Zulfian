@@ -1,0 +1,988 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowLeftRight,
+  Axe,
+  BarChart3,
+  BedDouble,
+  Bike,
+  Lock,
+  MessageCircle,
+  Moon,
+  Sunset,
+  Wrench,
+  DoorOpen,
+  Droplets,
+  Fence,
+  HeartHandshake,
+  Heart,
+  Home,
+  Hourglass,
+  LogOut,
+  Map as MapIcon,
+  Paintbrush,
+  Pause,
+  RotateCcw,
+  RotateCw,
+  ShoppingBasket,
+  Smartphone,
+  Sprout,
+  Store,
+  Sun,
+  Waves,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CropIcon } from './CropIcon';
+import { CROPS, CROP_ORDER, DAY_START, KIOSK_CLOSE, formatClock, levelProgress, upgradeValue, MAX_LEVEL, yieldLabel } from '../data/catalog';
+import { cropProgress, secondsLeft } from '../systems/CropMath';
+import { objectMapOf } from '../systems/FarmIndex';
+import { kioskIsOpen, useGameStore } from '../store/useGameStore';
+import { registerHoldRing, startWaterHold, stopWaterHold } from '../systems/Gestures';
+import { cameraRuntime, emitParticles, envRuntime, holdRuntime, inputRuntime, playActionAnim } from '../systems/runtime';
+import { SoundEngine } from '../systems/SoundEngine';
+import type { CropId, InteractionKind, TutorialStep } from '../types/game';
+import { CoinIcon, DropIcon } from './CropIcon';
+import { DecorPanel } from './DecorPanel';
+import { FullscreenToggle } from './FullscreenToggle';
+
+const ACTION_ICONS: Record<InteractionKind, ReactNode> = {
+  plant: <Sprout size={34} strokeWidth={2.6} />,
+  water: <Droplets size={34} strokeWidth={2.6} />,
+  harvest: <ShoppingBasket size={34} strokeWidth={2.6} />,
+  growing: <Hourglass size={32} strokeWidth={2.6} />,
+  fetch_water: <Waves size={34} strokeWidth={2.6} />,
+  enter_house: <DoorOpen size={34} strokeWidth={2.6} />,
+  exit_house: <LogOut size={32} strokeWidth={2.6} />,
+  sleep: <BedDouble size={34} strokeWidth={2.6} />,
+  clear: <Axe size={34} strokeWidth={2.6} />,
+  expand: <Fence size={34} strokeWidth={2.6} />,
+  serve: <Store size={34} strokeWidth={2.6} />,
+  help_water: <HeartHandshake size={34} strokeWidth={2.6} />,
+  ride_motor: <Bike size={34} strokeWidth={2.6} />,
+  ride_home: <Bike size={34} strokeWidth={2.6} />,
+  kiosk_toggle: <Store size={32} strokeWidth={2.6} />,
+  research_board: <BarChart3 size={32} strokeWidth={2.6} />,
+  seed_shop: <Sprout size={34} strokeWidth={2.6} />,
+  upgrade_shop: <Wrench size={32} strokeWidth={2.6} />,
+  town_chat: <MessageCircle size={32} strokeWidth={2.6} />,
+};
+
+const ACTION_STEPS: TutorialStep[] = ['GO_TO_MOTORBIKE', 'BUY_SEED_IN_TOWN', 'RETURN_HOME_MOTORBIKE', 'INTERACTIVE_PLANT', 'INTERACTIVE_WATER', 'HARVEST_AND_SELL', 'SLEEP_NEXT_DAY'];
+
+// ----------------------------------------------------------------------------
+// Bar atas
+// ----------------------------------------------------------------------------
+const CoinPill = () => {
+  const coins = useGameStore((s) => s.progress.coins);
+  return (
+    <div className="hud-pill" title="Koin">
+      <CoinIcon size={22} />
+      <motion.span key={coins} initial={{ scale: 1.35, color: '#C77C00' }} animate={{ scale: 1, color: '#5C3A1C' }} className="hud-pill__value">
+        {coins.toLocaleString('id-ID')}
+      </motion.span>
+    </div>
+  );
+};
+
+const WaterPill = () => {
+  const water = useGameStore((s) => s.progress.water);
+  const max = useGameStore((s) => s.progress.waterMax);
+  return (
+    <div className="hud-pill" title="Ember air">
+      <DropIcon size={20} fill={water > 0 ? '#3EC5E8' : '#B9C7CC'} />
+      <span className="hud-pill__value">
+        {water}/{max}
+      </span>
+      <span className="water-bar" aria-hidden="true">
+        <span className="water-bar__fill" style={{ width: `${(water / max) * 100}%` }} />
+      </span>
+    </div>
+  );
+};
+
+const BasketPill = () => {
+  const harvest = useGameStore((s) => s.progress.harvest);
+  const open = useGameStore((s) => s.modals.inventory);
+  const total = CROP_ORDER.reduce((a, c) => a + harvest[c], 0);
+  return (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.92 }}
+      className={`hud-pill hud-pill--button ${open ? 'hud-pill--active' : ''}`}
+      onClick={() => {
+        const st = useGameStore.getState();
+        SoundEngine.unlock();
+        if (open) st.closeModal('inventory');
+        else st.openModal('inventory');
+      }}
+      title="Keranjang panen"
+    >
+      <ShoppingBasket size={20} className="text-wood" />
+      <span className="hud-pill__value">{total}</span>
+    </motion.button>
+  );
+};
+
+const ModeSwitcher = () => {
+  const mode = useGameStore((s) => s.mode);
+  const setMode = useGameStore((s) => s.setMode);
+  const pulseDecor = false;
+  const items: Array<{ id: 'play' | 'decor' | 'visit'; label: string; icon: ReactNode }> = [
+    { id: 'play', label: 'Main', icon: <Sprout size={17} /> },
+    { id: 'decor', label: 'Dekor', icon: <Paintbrush size={17} /> },
+    { id: 'visit', label: 'Kunjungi', icon: <MapIcon size={17} /> },
+  ];
+  return (
+    <div className="mode-switch" role="tablist">
+      {items.map((it) => (
+        <button
+          key={it.id}
+          type="button"
+          role="tab"
+          aria-selected={mode === it.id}
+          className={`mode-switch__item ${mode === it.id ? 'mode-switch__item--on' : ''} ${it.id === 'decor' && pulseDecor ? 'tutorial-pulse' : ''}`}
+          data-tutorial-target={`mode-${it.id}`}
+          onClick={() => {
+            SoundEngine.unlock();
+            setMode(it.id);
+          }}
+        >
+          {it.icon}
+          <span className="mode-switch__label">{it.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+};
+
+const VisitControls = () => {
+  const visitFarm = useGameStore((s) => s.visitFarm);
+  const liked = useGameStore((s) => (s.visitFarm ? s.progress.likedFarmIds.includes(s.visitFarm.farmId) : false));
+  const toggleLike = useGameStore((s) => s.toggleLike);
+  const goHome = useGameStore((s) => s.goHome);
+  if (!visitFarm) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <motion.button
+        type="button"
+        whileTap={{ scale: 0.85 }}
+        className={`like-btn ${liked ? 'like-btn--on' : ''}`}
+        onClick={() => {
+          SoundEngine.unlock();
+          toggleLike();
+        }}
+        aria-pressed={liked}
+        aria-label={liked ? 'Batal suka' : 'Suka kebun ini'}
+        title={liked ? 'Batal suka' : 'Suka kebun ini'}
+      >
+        <Heart size={20} fill={liked ? 'currentColor' : 'none'} strokeWidth={2.6} />
+        <span>{visitFarm.likes}</span>
+      </motion.button>
+      <motion.button type="button" whileTap={{ scale: 0.92 }} className="btn-wood btn-green btn-compact" onClick={() => goHome()}>
+        <Home size={18} /> <span className="hide-xs">Pulang ke Kebunku</span>
+      </motion.button>
+    </div>
+  );
+};
+
+const LevelBadge = () => {
+  const level = useGameStore((s) => s.progress.level);
+  const exp = useGameStore((s) => s.progress.exp);
+  const pct = levelProgress(level, exp) * 100;
+  return (
+    <div className="lv-row" title={level >= MAX_LEVEL ? 'Level maksimal' : `EXP ${exp}`}>
+      <span className="lv-badge">Lv. {level}</span>
+      <span className="exp-bar" aria-label={`EXP ${Math.round(pct)}%`}>
+        <span className="exp-bar__fill" style={{ width: `${pct}%` }} />
+      </span>
+    </div>
+  );
+};
+
+/**
+ * Jam HUD: dibaca dari envRuntime.clock (menit kontinu) tiap 250 ms dan ditulis langsung ke DOM
+ * via ref. Resolusi 1 menit (06:00, 06:01, …) tanpa me-render ulang komponen React atau Canvas.
+ */
+const ClockPill = () => {
+  const location = useGameStore((s) => s.location);
+  const mode = useGameStore((s) => s.mode);
+  const open = useGameStore((s) => kioskIsOpen(s));
+  const toggleKiosk = useGameStore((s) => s.toggleKiosk);
+  const pillRef = useRef<HTMLDivElement>(null);
+  const timeRef = useRef<HTMLSpanElement>(null);
+  const sunRef = useRef<HTMLSpanElement>(null);
+  const sunsetRef = useRef<HTMLSpanElement>(null);
+  const moonRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const apply = (m: number) => {
+      if (timeRef.current) timeRef.current.textContent = formatClock(m);
+      const night = m >= KIOSK_CLOSE || m < DAY_START;
+      pillRef.current?.classList.toggle('clock-pill--night', night);
+      if (sunRef.current) sunRef.current.hidden = night || m >= 960;
+      if (sunsetRef.current) sunsetRef.current.hidden = night || m < 960;
+      if (moonRef.current) moonRef.current.hidden = !night;
+    };
+    let last = -1;
+    const tick = () => {
+      const m = Math.floor(envRuntime.clock) % 1440;
+      if (m === last) return;
+      last = m;
+      apply(m);
+    };
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, []);
+  const canToggle = location === 'farm' && mode === 'play';
+  return (
+    <div ref={pillRef} className="hud-pill clock-pill" title="Jam in-game">
+      <span ref={sunRef} className="inline-flex">
+        <Sun size={17} />
+      </span>
+      <span ref={sunsetRef} className="inline-flex" hidden>
+        <Sunset size={17} />
+      </span>
+      <span ref={moonRef} className="inline-flex" hidden>
+        <Moon size={17} />
+      </span>
+      <span ref={timeRef} className="hud-pill__value">
+        06:00
+      </span>
+      <button
+        type="button"
+        className={`kiosk-chip ${open ? 'kiosk-chip--open' : ''}`}
+        onClick={() => {
+          SoundEngine.unlock();
+          if (canToggle) toggleKiosk();
+        }}
+        disabled={!canToggle}
+        title="Status Kios (ketuk untuk buka/tutup)"
+      >
+        {open ? 'BUKA' : 'TUTUP'}
+      </button>
+    </div>
+  );
+};
+
+/** Teks mengambang (+Koin, +XP): 1 layer HUD 2D; posisi layar dihitung sekali saat muncul */
+export const FloatingTextLayer = () => {
+  const items = useGameStore((s) => s.floatingTexts);
+  return (
+    <div className="float-layer" aria-hidden="true">
+      {items.map((f) => (
+        <div key={f.id} className="float-anchor" style={{ left: f.sx, top: f.sy }}>
+          <div className="float-text" style={{ color: f.color }}>
+            {f.text}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const ResearchButton = () => {
+  const openResearch = useGameStore((s) => s.openResearch);
+  const pulse = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'MARKET_RESEARCH');
+  return (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.88 }}
+      className={`round-btn research-btn ${pulse ? 'tutorial-pulse' : ''}`}
+      data-tutorial-target="research"
+      onClick={() => {
+        SoundEngine.unlock();
+        openResearch();
+      }}
+      title="Riset Pasar"
+      aria-label="Riset Pasar"
+    >
+      <BarChart3 size={20} strokeWidth={2.8} />
+    </motion.button>
+  );
+};
+
+const TopBar = () => {
+  const mode = useGameStore((s) => s.mode);
+  const location = useGameStore((s) => s.location);
+  const farmName = useGameStore((s) => s.farm.farmName);
+  const day = useGameStore((s) => s.progress.dayCount);
+  const visitFarm = useGameStore((s) => s.visitFarm);
+  const openModal = useGameStore((s) => s.openModal);
+  const isVisit = mode === 'visit' && visitFarm;
+  // SATU baris padat (flex-nowrap): kiri = papan nama + jam/kios + koin + air + keranjang; kanan = riset, mode, jeda, layar penuh
+  return (
+    <div className="top-bar">
+      <div className="top-bar__left">
+        <div className="hud-plate" title={isVisit ? `${visitFarm.farmName} milik ${visitFarm.ownerName}` : undefined}>
+          {isVisit ? (
+            <>
+              <span className="hud-plate__eyebrow">Berkunjung</span>
+              <span className="hud-plate__name">{visitFarm.farmName}</span>
+            </>
+          ) : (
+            <>
+              <span className="hud-plate__name">{location === 'town' ? 'Pasar Kota' : farmName}</span>
+              <LevelBadge />
+              <span className="hud-plate__meta">Hari ke-{day}</span>
+              {mode === 'decor' && <span className="decor-badge">Dekor</span>}
+            </>
+          )}
+        </div>
+        <ClockPill />
+        <CoinPill />
+        <WaterPill />
+        <BasketPill />
+      </div>
+      <div className="top-bar__right">
+        {!isVisit && <ResearchButton />}
+        {isVisit ? <VisitControls /> : location === 'farm' ? <ModeSwitcher /> : null}
+        <motion.button type="button" whileTap={{ scale: 0.88 }} className="round-btn" onClick={() => openModal('pause')} title="Jeda" aria-label="Jeda">
+          <Pause size={18} fill="currentColor" />
+        </motion.button>
+        <FullscreenToggle />
+      </div>
+    </div>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Kamera
+// ----------------------------------------------------------------------------
+const CameraControls = () => {
+  const btn = (icon: ReactNode, label: string, fn: () => void) => (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.85 }}
+      className="cam-btn"
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        SoundEngine.unlock();
+        SoundEngine.play('click');
+        fn();
+      }}
+    >
+      {icon}
+    </motion.button>
+  );
+  return (
+    <div className="cam-controls">
+      {btn(<RotateCcw size={18} />, 'Putar kamera ke kiri (Q)', () => {
+        cameraRuntime.azimuthIndex -= 1;
+      })}
+      {btn(<RotateCw size={18} />, 'Putar kamera ke kanan (E)', () => {
+        cameraRuntime.azimuthIndex += 1;
+      })}
+      {btn(<ZoomIn size={18} />, 'Perbesar', () => {
+        cameraRuntime.targetZoom = Math.min(90, cameraRuntime.targetZoom * 1.18);
+      })}
+      {btn(<ZoomOut size={18} />, 'Perkecil', () => {
+        cameraRuntime.targetZoom = Math.max(20, cameraRuntime.targetZoom / 1.18);
+      })}
+    </div>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Virtual Joystick (multi-touch aman: pointer capture per elemen)
+// ----------------------------------------------------------------------------
+const Joystick = ({ pulse }: { pulse: boolean }) => {
+  const baseRef = useRef<HTMLDivElement>(null);
+  const knobRef = useRef<HTMLDivElement>(null);
+  const active = useRef<number | null>(null);
+  const R = 46;
+
+  const reset = () => {
+    active.current = null;
+    inputRuntime.joyX = 0;
+    inputRuntime.joyY = 0;
+    if (knobRef.current) knobRef.current.style.transform = 'translate(-50%, -50%)';
+    baseRef.current?.classList.remove('joystick--active');
+  };
+  useEffect(() => reset, []);
+
+  const update = (clientX: number, clientY: number) => {
+    const base = baseRef.current;
+    if (!base) return;
+    const rect = base.getBoundingClientRect();
+    let dx = clientX - (rect.left + rect.width / 2);
+    let dy = clientY - (rect.top + rect.height / 2);
+    const d = Math.hypot(dx, dy);
+    if (d > R) {
+      dx = (dx / d) * R;
+      dy = (dy / d) * R;
+    }
+    inputRuntime.joyX = dx / R;
+    inputRuntime.joyY = -dy / R;
+    if (knobRef.current) knobRef.current.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  };
+
+  return (
+    <div
+      ref={baseRef}
+      className={`joystick ${pulse ? 'tutorial-pulse' : ''}`}
+      data-tutorial-target="joystick"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        SoundEngine.unlock();
+        if (active.current !== null) return;
+        active.current = e.pointerId;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        baseRef.current?.classList.add('joystick--active');
+        update(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (e.pointerId === active.current) update(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (e.pointerId === active.current) reset();
+      }}
+      onPointerCancel={(e) => {
+        if (e.pointerId === active.current) reset();
+      }}
+      aria-label="Joystick gerak"
+      role="application"
+    >
+      <div ref={knobRef} className="joystick__knob" />
+    </div>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Tombol aksi kontekstual + tas benih
+// ----------------------------------------------------------------------------
+const ActionCluster = () => {
+  const interaction = useGameStore((s) => s.interaction);
+  const mode = useGameStore((s) => s.mode);
+  const location = useGameStore((s) => s.location);
+  const tutorial = useGameStore((s) => s.tutorial);
+  const perform = useGameStore((s) => s.performInteraction);
+  const openSeedPicker = useGameStore((s) => s.openSeedPicker);
+  const pulse = tutorial.active && ACTION_STEPS.includes(tutorial.step) && interaction !== null && interaction.enabled;
+  const isWater = interaction?.kind === 'water';
+  const endHold = () => {
+    if (holdRuntime.active) stopWaterHold();
+  };
+  return (
+    <div className="action-cluster">
+      {mode === 'play' && location === 'farm' && (
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.88 }}
+          className="seed-btn"
+          onClick={() => {
+            SoundEngine.unlock();
+            openSeedPicker(null);
+          }}
+          title="Kantong benih"
+        >
+          <Sprout size={22} />
+          <span>Benih</span>
+        </motion.button>
+      )}
+      <motion.button
+        type="button"
+        className={`action-btn ${interaction ? (interaction.enabled ? '' : 'action-btn--muted') : 'action-btn--idle'} ${isWater ? 'action-btn--hold' : ''} ${pulse ? 'tutorial-pulse' : ''}`}
+        data-tutorial-target="action"
+        whileTap={interaction ? { scale: 0.9 } : undefined}
+        onPointerDown={(e) => {
+          SoundEngine.unlock();
+          // Validasi ganda: baca ulang aksi dari store (bukan nilai render lama) sebelum mulai menahan
+          const cur = useGameStore.getState().interaction;
+          if (cur?.kind === 'water' && cur.enabled && cur.key === interaction?.key) {
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // pointer sudah lepas (mis. notifikasi menyela) — tahan tetap dimulai, dibatalkan oleh pointerup/blur
+            }
+            startWaterHold(cur.cell);
+          }
+        }}
+        onPointerUp={endHold}
+        onPointerCancel={endHold}
+        onLostPointerCapture={endHold}
+        onPointerLeave={endHold}
+        onContextMenu={(e) => e.preventDefault()}
+        onClick={() => {
+          const st = useGameStore.getState();
+          const cur = st.interaction;
+          // Tombol menampilkan aksi lama? Tolak & segarkan — jangan pernah mengeksekusi label basi
+          if (!interaction || !cur || cur.key !== interaction.key) {
+            st.refreshInteraction();
+            return;
+          }
+          if (interaction.kind === 'water') {
+            if (!interaction.enabled) {
+              st.pushToast('Ember kosong! Ambil air di Sumur dulu.', 'warning');
+              SoundEngine.play('error');
+            }
+            return;
+          }
+          if (!interaction.enabled && interaction.kind !== 'growing' && interaction.kind !== 'sleep' && interaction.kind !== 'expand') {
+            if (interaction.cost !== undefined) st.pushToast(`Koin kurang! Butuh ${interaction.cost} koin.`, 'warning');
+            else if (interaction.kind === 'serve') st.serveCustomer();
+            else if (interaction.kind === 'kiosk_toggle') st.toggleKiosk();
+            SoundEngine.play('error');
+            return;
+          }
+          perform(interaction.key);
+        }}
+        aria-label={interaction?.label ?? 'Tidak ada aksi'}
+      >
+        <svg className="hold-ring" viewBox="0 0 100 100" aria-hidden="true" style={{ opacity: isWater ? 1 : 0 }}>
+          <circle cx="50" cy="50" r="47" className="hold-ring__track" />
+          <circle cx="50" cy="50" r="47" className="hold-ring__fill" ref={registerHoldRing} />
+        </svg>
+        {/* Tanpa AnimatePresence mode="wait": label selalu = aksi terkini, tak pernah tertahan animasi keluar */}
+        <motion.span
+          key={interaction?.key ?? 'idle'}
+          className="action-btn__inner"
+          initial={{ scale: 0.7, opacity: 0.4 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: 'spring', stiffness: 520, damping: 26 }}
+        >
+          {interaction ? ACTION_ICONS[interaction.kind] : <Sprout size={30} strokeWidth={2.2} />}
+          <span className="action-btn__label">{interaction ? interaction.label : 'Aksi'}</span>
+        </motion.span>
+      </motion.button>
+    </div>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Status tumbuh petak terdekat — diperbarui via ref DOM tiap 200 ms (tanpa re-render)
+// ----------------------------------------------------------------------------
+const GrowthStatus = () => {
+  const cell = useGameStore((s) => {
+    const it = s.interaction;
+    return it && s.location === 'farm' && (it.kind === 'water' || it.kind === 'growing' || it.kind === 'harvest') ? it.cell : null;
+  });
+  const cardRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const barRef = useRef<HTMLSpanElement>(null);
+  const infoRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (cell === null) return undefined;
+    const tick = () => {
+      const obj = objectMapOf(useGameStore.getState().farm.gridObjects).get(cell);
+      const card = cardRef.current;
+      if (!obj?.crop || !card) return;
+      const now = Date.now();
+      const p = cropProgress(obj.crop, now);
+      const id = obj.crop.cropId;
+      const state = p >= 1 ? 'ready' : obj.crop.isWatered ? 'wet' : 'dry';
+      card.dataset.state = state;
+      if (nameRef.current) nameRef.current.textContent = CROPS[id].name;
+      if (barRef.current) barRef.current.style.transform = `scaleX(${p.toFixed(3)})`;
+      if (infoRef.current)
+        infoRef.current.textContent =
+          state === 'ready'
+            ? `Siap panen · hasil ${yieldLabel(id)}`
+            : state === 'wet'
+              ? `💧 Tumbuh cepat ×3 · ±${secondsLeft(obj.crop, now)} dtk`
+              : `Kering · siram agar 3× lebih cepat (±${secondsLeft(obj.crop, now)} dtk)`;
+    };
+    tick();
+    const timer = window.setInterval(tick, 200);
+    return () => window.clearInterval(timer);
+  }, [cell]);
+  if (cell === null) return null;
+  return (
+    <div ref={cardRef} className="growth-card">
+      <span ref={nameRef} className="growth-card__name" />
+      <span className="growth-bar">
+        <span ref={barRef} className="growth-bar__fill" />
+      </span>
+      <span ref={infoRef} className="growth-card__info" />
+    </div>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Tanam interaktif: geser bolak-balik (Pointer Events — sentuh & mouse)
+// ----------------------------------------------------------------------------
+const PlantGestureOverlay = () => {
+  const gesture = useGameStore((s) => s.plantGesture);
+  const swipes = useGameStore((s) => upgradeValue('plantSpeed', s.progress.upgrades.plantSpeed));
+  const padRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLSpanElement>(null);
+  const knobRef = useRef<HTMLSpanElement>(null);
+  const progress = useRef(0);
+  const last = useRef<{ x: number; y: number } | null>(null);
+  const travel = useRef(0);
+  const lastSfx = useRef(0);
+
+  useEffect(() => {
+    progress.current = 0;
+    travel.current = 0;
+    if (barRef.current) barRef.current.style.width = '0%';
+  }, [gesture]);
+
+  const advance = (dist: number) => {
+    const st = useGameStore.getState();
+    const g = st.plantGesture;
+    if (!g) return;
+    const pad = padRef.current;
+    const width = pad ? pad.clientWidth * 0.8 : 200;
+    progress.current = Math.min(1, progress.current + dist / (width * swipes));
+    travel.current += dist;
+    if (barRef.current) barRef.current.style.width = `${progress.current * 100}%`;
+    if (travel.current > 70) {
+      travel.current = 0;
+      const x = (g.cell % 40) + 0.5;
+      const z = Math.floor(g.cell / 40) + 0.5;
+      emitParticles('dirt', x, 0.2, z, 4, 0.3);
+      playActionAnim('plant', 320);
+      const now = performance.now();
+      if (now - lastSfx.current > 140) {
+        lastSfx.current = now;
+        SoundEngine.play('swipe');
+      }
+    }
+    if (progress.current >= 1) {
+      progress.current = 0;
+      last.current = null;
+      st.plantCrop(g.cell, g.cropId);
+    }
+  };
+
+  useEffect(() => {
+    if (!gesture) return undefined;
+    const release = () => {
+      last.current = null;
+    };
+    window.addEventListener('blur', release);
+    return () => window.removeEventListener('blur', release);
+  }, [gesture]);
+
+  useEffect(() => {
+    if (!gesture) return undefined;
+    let dir = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const d = e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : 0;
+      if (d !== 0 && d !== dir) {
+        dir = d;
+        const pad = padRef.current;
+        advance((pad ? pad.clientWidth * 0.8 : 200) * 0.5);
+      }
+      if (e.code === 'Escape') useGameStore.getState().cancelPlantGesture();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gesture, swipes]);
+
+  return (
+    <AnimatePresence>
+      {gesture && (
+        <motion.div className="gesture-panel" initial={{ y: 140, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 140, opacity: 0 }}>
+          <div className="gesture-panel__head">
+            <CropIcon crop={gesture.cropId} size={30} />
+            <div className="flex-1">
+              <p className="gesture-panel__title font-display leading-none text-wood">Geser untuk Menanam 🌱</p>
+              <p className="gesture-panel__hint font-extrabold text-[#8a5a33]">
+                Geser bolak-balik ±{swipes.toLocaleString('id-ID')}×<span className="kb-hint"> sampai bar penuh · keyboard: ← → bergantian</span>
+              </p>
+            </div>
+            <button type="button" className="mini-btn" onClick={() => useGameStore.getState().cancelPlantGesture()}>
+              Batal
+            </button>
+          </div>
+          <div
+            ref={padRef}
+            className="swipe-pad"
+            data-tutorial-target="swipe-pad"
+            onPointerDown={(e) => {
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // abaikan: tetap bisa digeser tanpa capture
+              }
+              last.current = { x: e.clientX, y: e.clientY };
+            }}
+            onPointerMove={(e) => {
+              if (knobRef.current && padRef.current) {
+                const r = padRef.current.getBoundingClientRect();
+                knobRef.current.style.left = `${Math.min(r.width - 24, Math.max(24, e.clientX - r.left))}px`;
+              }
+              if (!last.current) return;
+              const dx = e.clientX - last.current.x;
+              const dy = e.clientY - last.current.y;
+              last.current = { x: e.clientX, y: e.clientY };
+              advance(Math.hypot(dx, dy * 0.5));
+            }}
+            onPointerUp={() => {
+              last.current = null;
+            }}
+            onPointerCancel={() => {
+              last.current = null;
+            }}
+            onLostPointerCapture={() => {
+              last.current = null;
+            }}
+            onPointerLeave={() => {
+              last.current = null;
+            }}
+          >
+            <ArrowLeftRight className="swipe-pad__arrows" size={42} />
+            <span ref={knobRef} className="swipe-pad__knob" />
+          </div>
+          <span className="gesture-bar">
+            <span ref={barRef} className="gesture-bar__fill" />
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Seed Picker Carousel
+// ----------------------------------------------------------------------------
+const SeedCard = ({ crop, target }: { crop: CropId; target: number | null }) => {
+  const def = CROPS[crop];
+  const owned = useGameStore((s) => s.progress.seeds[crop]);
+  const startGesture = useGameStore((s) => s.startPlantGesture);
+  const tutorialPick = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'INTERACTIVE_PLANT');
+  return (
+    <div className={`seed-card ${tutorialPick && target !== null && owned > 0 ? 'tutorial-pulse' : ''}`}>
+      <div className="seed-card__top">
+        <CropIcon crop={crop} size={42} />
+        <span className={`seed-card__tag ${def.category === 'Buah' ? 'seed-card__tag--fruit' : ''}`}>{def.category}</span>
+      </div>
+      <p className="seed-card__name">{def.name}</p>
+      <p className="seed-card__meta">
+        Tumbuh {def.growthSec} dtk · Panen {yieldLabel(crop)} · {def.sellPrice}/buah
+      </p>
+      <p className="seed-card__owned">Punya {owned} benih</p>
+      <div className="seed-card__actions">
+        {target !== null && (
+          <button
+            type="button"
+            className="mini-btn mini-btn--go"
+            disabled={owned <= 0}
+            onClick={() => startGesture(target, crop)}
+            data-tutorial-target={owned > 0 ? 'plant-seed' : undefined}
+          >
+            {owned > 0 ? 'Tanam' : 'Beli di Pasar'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const SeedPicker = () => {
+  const open = useGameStore((s) => s.modals.seedPicker);
+  const target = useGameStore((s) => s.seedTargetCell);
+  const level = useGameStore((s) => s.progress.level);
+  const seeds = useGameStore((s) => s.progress.seeds);
+  const close = useGameStore((s) => s.closeModal);
+  const crops = CROP_ORDER.filter((c) => CROPS[c].unlockLevel <= level || seeds[c] > 0);
+  const locked = CROP_ORDER.length - crops.length;
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="bottom-sheet"
+          initial={{ y: '110%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '110%' }}
+          transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+        >
+          <div className="bottom-sheet__head">
+            <h3 className="font-display text-xl text-wood">{target !== null ? 'Pilih benih untuk ditanam' : 'Kantong Benih'}</h3>
+            <button type="button" className="icon-btn" onClick={() => close('seedPicker')} aria-label="Tutup">
+              <X size={18} strokeWidth={3} />
+            </button>
+          </div>
+          <div className="seed-row">
+            {crops.map((c) => (
+              <SeedCard key={c} crop={c} target={target} />
+            ))}
+            {locked > 0 && (
+              <div className="seed-card seed-card--locked">
+                <Lock size={28} />
+                <p className="seed-card__name">{locked} benih terkunci</p>
+                <p className="seed-card__meta">Naik level untuk membukanya. Beli benih di Toko Benih Pasar Kota (naik motor).</p>
+              </div>
+            )}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Keranjang panen
+// ----------------------------------------------------------------------------
+const InventoryPopover = () => {
+  const open = useGameStore((s) => s.modals.inventory);
+  const harvest = useGameStore((s) => s.progress.harvest);
+  const seeds = useGameStore((s) => s.progress.seeds);
+  const close = useGameStore((s) => s.closeModal);
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div className="inventory-pop" initial={{ opacity: 0, y: -12, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8 }}>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="font-display text-lg text-wood">Keranjang</h3>
+            <button type="button" className="icon-btn icon-btn--sm" onClick={() => close('inventory')} aria-label="Tutup">
+              <X size={16} strokeWidth={3} />
+            </button>
+          </div>
+          <ul className="inventory-list">
+            {CROP_ORDER.map((c) => (
+              <li key={c} className={harvest[c] === 0 ? 'opacity-50' : ''}>
+                <CropIcon crop={c} size={26} />
+                <span className="flex-1 font-extrabold">{CROPS[c].name}</span>
+                <span className="inventory-count">{harvest[c]}</span>
+                <span className="inventory-seed" title="Benih">
+                  <Sprout size={12} /> {seeds[c]}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs font-bold text-[#8a5a33]">Jual hasil panen di kios luar gerbang.</p>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Overlay tidur
+// ----------------------------------------------------------------------------
+const SleepOverlay = () => {
+  const sleeping = useGameStore((s) => s.sleeping && s.recap === null);
+  return (
+    <AnimatePresence>
+      {sleeping && (
+        <motion.div className="sleep-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6 }}>
+          <div className="sleep-overlay__z">
+            {['Z', 'z', 'z'].map((z, i) => (
+              <motion.span
+                key={i}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: [0, 1, 0], y: [10, -30, -60] }}
+                transition={{ duration: 2.2, repeat: Infinity, delay: i * 0.5 }}
+                style={{ fontSize: 56 - i * 12 }}
+              >
+                {z}
+              </motion.span>
+            ))}
+          </div>
+          <p className="sleep-overlay__text">Tidur nyenyak…</p>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+const TravelOverlay = () => {
+  const show = useGameStore((s) => s.travelOverlay);
+  // Berdasarkan TUJUAN perjalanan (bukan lokasi saat ini yang berganti di tengah transisi)
+  const toTown = useGameStore((s) => s.travelTo === 'town');
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.div className="travel-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+          {/* Kota ada di sebelah kiri kebun: berangkat melaju ke kiri, pulang melaju ke kanan */}
+          <motion.div initial={{ x: toTown ? 120 : -120 }} animate={{ x: toTown ? -120 : 120 }} transition={{ duration: 0.6, ease: 'easeInOut' }}>
+            <Bike size={64} strokeWidth={2.2} style={{ transform: toTown ? 'scaleX(-1)' : undefined }} />
+          </motion.div>
+          <p className="font-display text-2xl">{toTown ? 'Menuju Distrik Pasar Kota…' : 'Pulang ke Kebun…'}</p>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+const ChatBubble = () => {
+  const chat = useGameStore((s) => s.chat);
+  return (
+    <AnimatePresence>
+      {chat && (
+        <motion.div key={chat.id} className="chat-bubble" initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }}>
+          <span className="chat-bubble__name">{chat.name}</span>
+          <span>{chat.text}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// Toast & petunjuk orientasi (dipakai juga di Main Menu)
+// ----------------------------------------------------------------------------
+export const ToastLayer = () => {
+  const toasts = useGameStore((s) => s.toasts);
+  return (
+    <div className="toast-layer" aria-live="polite">
+      <AnimatePresence initial={false}>
+        {toasts.map((t) => (
+          <motion.div
+            key={t.id}
+            className={`toast toast--${t.tone}`}
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, transition: { duration: 0.12 } }}
+          >
+            {t.text}
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+export const RotateHint = () => {
+  const [portrait, setPortrait] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
+    const on = () => setPortrait(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  if (!portrait) return null;
+  return (
+    <div className="rotate-hint">
+      <motion.div animate={{ rotate: [0, -90, -90, 0] }} transition={{ duration: 2.4, repeat: Infinity, times: [0, 0.35, 0.75, 1] }}>
+        <Smartphone size={64} strokeWidth={2} />
+      </motion.div>
+      <p className="font-display text-2xl">Putar perangkatmu</p>
+      <p className="max-w-[16rem] text-center font-bold">Tropic Acres paling nyaman dimainkan dalam mode landscape.</p>
+    </div>
+  );
+};
+
+// ----------------------------------------------------------------------------
+// HUD utama
+// ----------------------------------------------------------------------------
+export const GameHUD = () => {
+  const mode = useGameStore((s) => s.mode);
+  const controlMode = useGameStore((s) => s.settings.controlMode);
+  const tutorialMove = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'MOVE');
+  const showJoystick = mode !== 'decor' && controlMode !== 'tap';
+  return (
+    <div className="hud-layer safe-pad">
+      <SleepOverlay />
+      <TravelOverlay />
+      <TopBar />
+      <CameraControls />
+      {showJoystick && <Joystick pulse={tutorialMove} />}
+      {mode !== 'decor' && controlMode === 'tap' && <p className="tap-hint">Ketuk tanah untuk berjalan</p>}
+      {mode !== 'decor' && <ActionCluster />}
+      {mode === 'play' && <GrowthStatus />}
+      {mode === 'decor' && <DecorPanel />}
+      <SeedPicker />
+      <PlantGestureOverlay />
+      <InventoryPopover />
+      <ChatBubble />
+    </div>
+  );
+};

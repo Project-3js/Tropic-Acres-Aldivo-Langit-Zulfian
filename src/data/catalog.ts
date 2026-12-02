@@ -1,0 +1,642 @@
+import type {
+  CanopyColorDef,
+  DailyStats,
+  MarketTrend,
+  UpgradeLevels,
+  UpgradeStat,
+  CropCounter,
+  CropDef,
+  CropId,
+  DecorDef,
+  DecorItemId,
+  FarmData,
+  FenceBounds,
+  FenceLevel,
+  FenceLevelDef,
+  GridObject,
+  ObstacleDef,
+  ObstacleKind,
+  PlayerProgress,
+  Rotation,
+} from '../types/game';
+
+// ============================================================================
+// Ukuran peta & utilitas sel
+// ============================================================================
+export const GRID_SIZE = 40;
+export const cellIndex = (x: number, z: number): number => z * GRID_SIZE + x;
+export const cellX = (idx: number): number => idx % GRID_SIZE;
+export const cellZ = (idx: number): number => Math.floor(idx / GRID_SIZE);
+export const inMap = (x: number, z: number): boolean => x >= 0 && z >= 0 && x < GRID_SIZE && z < GRID_SIZE;
+
+// ============================================================================
+// 7 Komoditas
+// ============================================================================
+// Harga jual = harga PER 1 buah/sayur. Total 1 kali panen ≈ hasil × harga satuan.
+export const CROPS: Record<CropId, CropDef> = {
+  wortel: { id: 'wortel', name: 'Wortel', category: 'Sayur', seedPrice: 10, sellPrice: 9, growthSec: 30, color: '#FF8A1F', unlockLevel: 1, harvestYield: { min: 2, max: 3 } },
+  tomat: { id: 'tomat', name: 'Tomat', category: 'Sayur', seedPrice: 15, sellPrice: 12, growthSec: 45, color: '#E8372C', unlockLevel: 1, harvestYield: { min: 2, max: 4 } },
+  kubis: { id: 'kubis', name: 'Kubis', category: 'Sayur', seedPrice: 20, sellPrice: 32, growthSec: 60, color: '#9BD770', unlockLevel: 2, harvestYield: { min: 1, max: 2 } },
+  jeruk: { id: 'jeruk', name: 'Jeruk', category: 'Buah', seedPrice: 35, sellPrice: 22, growthSec: 75, color: '#FF9800', unlockLevel: 2, harvestYield: { min: 3, max: 4 } },
+  semangka: { id: 'semangka', name: 'Semangka', category: 'Buah', seedPrice: 30, sellPrice: 50, growthSec: 90, color: '#2F8F4E', unlockLevel: 3, harvestYield: { min: 1, max: 2 } },
+  apel: { id: 'apel', name: 'Apel', category: 'Buah', seedPrice: 45, sellPrice: 28, growthSec: 105, color: '#E53935', unlockLevel: 3, harvestYield: { min: 3, max: 4 } },
+  buah_naga: { id: 'buah_naga', name: 'Buah Naga', category: 'Buah', seedPrice: 55, sellPrice: 34, growthSec: 120, color: '#E91E63', unlockLevel: 4, harvestYield: { min: 3, max: 4 } },
+  mangga: { id: 'mangga', name: 'Mangga', category: 'Buah', seedPrice: 70, sellPrice: 46, growthSec: 150, color: '#FFB300', unlockLevel: 4, harvestYield: { min: 3, max: 4 } },
+  kelapa: { id: 'kelapa', name: 'Kelapa', category: 'Buah', seedPrice: 90, sellPrice: 60, growthSec: 180, color: '#7A5A2E', unlockLevel: 5, harvestYield: { min: 3, max: 4 } },
+};
+
+/** Acak jumlah hasil panen dalam rentang [min, max] */
+export const rollYield = (crop: CropId): number => {
+  const y = CROPS[crop].harvestYield;
+  return y.min + Math.floor(Math.random() * (y.max - y.min + 1));
+};
+export const yieldLabel = (crop: CropId): string => {
+  const y = CROPS[crop].harvestYield;
+  return y.min === y.max ? `${y.min}` : `${y.min}–${y.max}`;
+};
+
+export const CROP_ORDER: CropId[] = ['wortel', 'tomat', 'kubis', 'jeruk', 'semangka', 'apel', 'buah_naga', 'mangga', 'kelapa'];
+/** Pohon buah — satu-satunya tanaman yang memancarkan bayangan (hemat GPU) */
+export const TREE_CROPS: ReadonlySet<CropId> = new Set<CropId>(['jeruk', 'apel', 'mangga', 'kelapa']);
+export const unlockedCrops = (level: number): CropId[] => CROP_ORDER.filter((c) => CROPS[c].unlockLevel <= level);
+export const cropsUnlockedAt = (level: number): CropId[] => CROP_ORDER.filter((c) => CROPS[c].unlockLevel === level);
+
+// ============================================================================
+// Level, EXP, upgrade, jam, tren pasar
+// ============================================================================
+export const MAX_LEVEL = 5;
+/** EXP kumulatif yang dibutuhkan untuk MENCAPAI level i */
+export const LEVEL_EXP = [0, 0, 100, 260, 520, 900];
+export const LEVEL_COIN_REWARD: Record<number, number> = { 2: 150, 3: 300, 4: 500, 5: 800 };
+export const levelForExp = (exp: number): number => {
+  let lv = 1;
+  for (let i = 2; i <= MAX_LEVEL; i++) if (exp >= LEVEL_EXP[i]) lv = i;
+  return lv;
+};
+export const levelProgress = (level: number, exp: number): number => {
+  if (level >= MAX_LEVEL) return 1;
+  const a = LEVEL_EXP[level];
+  const b = LEVEL_EXP[level + 1];
+  return Math.min(1, Math.max(0, (exp - a) / (b - a)));
+};
+
+export const EXP_REWARD = { plant: 5, water: 4, harvest: 8, serve: 12, serveTrend: 18, clear: 15 } as const;
+
+export interface UpgradeDef {
+  stat: UpgradeStat;
+  name: string;
+  description: string;
+  values: number[];
+  format: (v: number) => string;
+}
+export const UPGRADE_ORDER: UpgradeStat[] = ['walkSpeed', 'plantSpeed', 'waterSpeed', 'waterMax'];
+export const UPGRADES: Record<UpgradeStat, UpgradeDef> = {
+  walkSpeed: { stat: 'walkSpeed', name: 'Kecepatan Jalan', description: 'Langkah petani makin lincah.', values: [3.0, 3.5, 4.0, 4.6, 5.3], format: (v) => `${v.toFixed(1)} m/dtk` },
+  plantSpeed: { stat: 'plantSpeed', name: 'Kecepatan Tanam', description: 'Geseran tanam makin sedikit.', values: [3, 2.3, 1.7, 1.3, 1], format: (v) => `${v.toLocaleString('id-ID')}× geser` },
+  waterSpeed: { stat: 'waterSpeed', name: 'Kecepatan Siram', description: 'Tahan tombol siram lebih singkat.', values: [1.6, 1.2, 0.85, 0.6, 0.35], format: (v) => `${v.toLocaleString('id-ID')} dtk` },
+  waterMax: { stat: 'waterMax', name: 'Kapasitas Gembor', description: 'Ember menampung lebih banyak air.', values: [6, 10, 15, 22, 30], format: (v) => `${v} air` },
+};
+/** biaya untuk MENCAPAI level upgrade i (syarat level pemain = i) */
+export const UPGRADE_COST = [0, 0, 120, 280, 600, 1100];
+export const upgradeValue = (stat: UpgradeStat, lv: number): number => UPGRADES[stat].values[Math.min(4, Math.max(0, lv - 1))];
+export const defaultUpgrades = (): UpgradeLevels => ({ walkSpeed: 1, plantSpeed: 1, waterSpeed: 1, waterMax: 1 });
+
+export const DAY_START = 360; // 06:00
+export const KIOSK_CLOSE = 1140; // 19:00
+export const NIGHT_REST = 1200; // 20:00
+/** 10 menit in-game = 3,75 dtk nyata → 1 menit ≈ 0,375 dtk, 1 jam ≈ 22,5 dtk */
+export const CLOCK_MS_PER_10MIN = 3750;
+/** 1 menit in-game = 0,45 detik pertumbuhan (dipakai saat waktu dipercepat oleh tidur) */
+export const MINUTE_GROWTH_SEC = CLOCK_MS_PER_10MIN / 10 / 1000;
+/** Kios hanya beroperasi 06:00 – 18:59 */
+export const isKioskHours = (min: number): boolean => min >= DAY_START && min < KIOSK_CLOSE;
+export const TREND_MULTIPLIER = 1.5;
+export const formatClock = (min: number): string => {
+  const m = Math.floor(min);
+  return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};
+export const trendPrice = (crop: CropId, trend: MarketTrend): number =>
+  trend.today.includes(crop) ? Math.round(CROPS[crop].sellPrice * TREND_MULTIPLIER) : CROPS[crop].sellPrice;
+
+export const generateTrends = (level: number, avoid: CropId[] = []): CropId[] => {
+  const pool = unlockedCrops(level);
+  if (pool.length <= 2) return [...pool];
+  const fresh = pool.filter((c) => !avoid.includes(c));
+  const source = fresh.length >= 2 ? fresh : pool;
+  const picked: CropId[] = [];
+  // pastikan minimal 1 komoditas dari level tertinggi yang sudah terbuka ikut tampil sesekali
+  const newest = source.filter((c) => CROPS[c].unlockLevel === level);
+  if (newest.length > 0 && Math.random() < 0.5) picked.push(newest[Math.floor(Math.random() * newest.length)]);
+  while (picked.length < 2) {
+    const c = source[Math.floor(Math.random() * source.length)];
+    if (!picked.includes(c)) picked.push(c);
+  }
+  return picked;
+};
+
+export const emptyDailyStats = (): DailyStats => ({ coins: 0, harvested: 0, customers: 0, exp: 0, sales: {} });
+
+export const emptyCropCounter = (): CropCounter => ({
+  wortel: 0,
+  tomat: 0,
+  kubis: 0,
+  jeruk: 0,
+  semangka: 0,
+  apel: 0,
+  buah_naga: 0,
+  mangga: 0,
+  kelapa: 0,
+});
+
+// ============================================================================
+// Katalog Dekorasi (Mode Dekor UGC)
+// ============================================================================
+export const DECOR_ITEMS: Record<DecorItemId, DecorDef> = {
+  soil: { id: 'soil', name: 'Petak Tanah', tab: 'garden', price: 15, blocksMovement: false, description: 'Lahan siap tanam' },
+  sprinkler: { id: 'sprinkler', name: 'Sprinkler Otomatis', tab: 'garden', price: 180, blocksMovement: true, description: 'Menyiram 8 petak di sekitarnya tiap 4 detik' },
+  pipe: { id: 'pipe', name: 'Saluran Air', tab: 'garden', price: 25, blocksMovement: false, description: 'Parit kecil berair jernih' },
+  path_wood: { id: 'path_wood', name: 'Jalan Setapak Kayu', tab: 'decor', price: 10, blocksMovement: false, description: 'Papan kayu hangat' },
+  path_stone: { id: 'path_stone', name: 'Jalan Batu', tab: 'decor', price: 15, blocksMovement: false, description: 'Batu pijakan alami' },
+  bamboo_fence: { id: 'bamboo_fence', name: 'Pagar Bambu', tab: 'decor', price: 15, blocksMovement: true, description: 'Sekat bambu khas desa' },
+  lantern: { id: 'lantern', name: 'Lentera Taman', tab: 'decor', price: 45, blocksMovement: true, description: 'Menyala hangat saat malam' },
+  bench: { id: 'bench', name: 'Bangku Piknik', tab: 'decor', price: 60, blocksMovement: true, description: 'Tempat santai keluarga' },
+  mini_pond: { id: 'mini_pond', name: 'Kolam Mini', tab: 'decor', price: 90, blocksMovement: true, description: 'Kolam teratai berkilau' },
+  fruit_rack: { id: 'fruit_rack', name: 'Rak Peti Buah', tab: 'decor', price: 50, blocksMovement: true, description: 'Peti panen warna-warni' },
+  coconut_cart: { id: 'coconut_cart', name: 'Gerobak Kelapa', tab: 'decor', price: 120, blocksMovement: true, description: 'Gerobak es kelapa muda' },
+};
+
+export const DECOR_ORDER: Record<'garden' | 'decor', DecorItemId[]> = {
+  garden: ['soil', 'sprinkler', 'pipe'],
+  decor: ['path_wood', 'path_stone', 'bamboo_fence', 'lantern', 'bench', 'mini_pond', 'fruit_rack', 'coconut_cart'],
+};
+
+export const CANOPY_COLORS: CanopyColorDef[] = [
+  { hex: '#E63946', secondary: '#FFFFFF', name: 'Merah-Putih' },
+  { hex: '#F77F00', secondary: '#FFF1D6', name: 'Oranye-Krem' },
+  { hex: '#2A9D8F', secondary: '#FFFFFF', name: 'Toska-Putih' },
+  { hex: '#8338EC', secondary: '#FFFFFF', name: 'Ungu-Putih' },
+  { hex: '#E9C46A', secondary: '#4FAE4A', name: 'Kuning-Hijau' },
+];
+
+export const canopySecondary = (hex: string): string =>
+  CANOPY_COLORS.find((c) => c.hex.toLowerCase() === hex.toLowerCase())?.secondary ?? '#FFFFFF';
+
+// ============================================================================
+// Rintangan hutan liar
+// ============================================================================
+export const OBSTACLES: Record<ObstacleKind, ObstacleDef> = {
+  tree_a: { kind: 'tree_a', name: 'Pohon Rimba', clearCost: 40 },
+  tree_b: { kind: 'tree_b', name: 'Pohon Cemara Liar', clearCost: 45 },
+  tree_c: { kind: 'tree_c', name: 'Pohon Hutan Tropis', clearCost: 50 },
+  rock: { kind: 'rock', name: 'Batu Berlumut', clearCost: 50 },
+  bush: { kind: 'bush', name: 'Semak Belukar', clearCost: 30 },
+};
+export const OBSTACLE_KINDS: ObstacleKind[] = ['tree_a', 'tree_b', 'tree_c', 'rock', 'bush'];
+
+// ============================================================================
+// Pagar bergeser — 4 level
+// ============================================================================
+export const FENCE_LEVELS: Record<FenceLevel, FenceLevelDef> = {
+  1: { level: 1, bounds: { minX: 14, maxX: 25, minZ: 21, maxZ: 33 }, upgradeCost: 300, sizeLabel: '12×12' },
+  2: { level: 2, bounds: { minX: 10, maxX: 29, minZ: 13, maxZ: 33 }, upgradeCost: 750, sizeLabel: '20×20' },
+  3: { level: 3, bounds: { minX: 6, maxX: 33, minZ: 7, maxZ: 33 }, upgradeCost: 1500, sizeLabel: '28×26' },
+  4: { level: 4, bounds: { minX: 2, maxX: 37, minZ: 2, maxZ: 33 }, upgradeCost: null, sizeLabel: '36×31' },
+};
+
+export const FRONT_FENCE_Z = 33;
+export const GATE_XS = [19, 20];
+
+/** Sel bagian dalam pagar (tanpa garis pagar) */
+export const isInsideFence = (b: FenceBounds, x: number, z: number): boolean =>
+  x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ;
+
+export const isFenceLineCell = (b: FenceBounds, x: number, z: number): boolean => {
+  const onX = (x === b.minX || x === b.maxX) && z >= b.minZ && z <= b.maxZ;
+  const onZ = (z === b.minZ || z === b.maxZ) && x >= b.minX && x <= b.maxX;
+  return onX || onZ;
+};
+
+// ============================================================================
+// Tata letak tetap peta 40×40
+// ============================================================================
+export interface CellRect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export const HOUSE_RECT: CellRect = { minX: 15, maxX: 18, minZ: 22, maxZ: 25 };
+export const HOUSE_DOOR_CELLS: Array<[number, number]> = [
+  [16, 26],
+  [17, 26],
+];
+export const BED_CELLS: Array<[number, number]> = [
+  [15, 22],
+  [15, 23],
+];
+export const TABLE_CELL: [number, number] = [18, 22];
+export const BED_WORLD = { x: 15.55, z: 23.0 };
+export const HOUSE_INSIDE_SPOT = { x: 16.9, z: 24.4 };
+export const HOUSE_DOOR_WORLD = { x: 17.0, z: 26.4 };
+
+export const WELL_RECT: CellRect = { minX: 21, maxX: 22, minZ: 22, maxZ: 23 };
+export const KIOSK_RECT: CellRect = { minX: 22, maxX: 24, minZ: 34, maxZ: 35 };
+export const EXPAND_SIGN_CELL: [number, number] = [17, 32];
+export const FIXED_LANTERN_CELLS: Array<[number, number]> = [
+  [18, 32],
+  [21, 32],
+];
+
+export const FIXED_PATH_CELLS: Array<[number, number]> = (() => {
+  const cells: Array<[number, number]> = [];
+  for (let z = 27; z <= 32; z++) {
+    cells.push([19, z], [20, z]);
+  }
+  cells.push([16, 27], [17, 27], [18, 27]);
+  return cells;
+})();
+
+export const STARTER_SOIL_CELLS: Array<[number, number]> = [
+  [15, 28],
+  [16, 28],
+  [17, 28],
+  [15, 29],
+  [16, 29],
+  [17, 29],
+];
+
+export const ROAD = { minZ: 35, maxZ: 38 };
+export const QUEUE_SLOTS: Array<{ x: number; z: number }> = [
+  { x: 22.5, z: 36.6 },
+  { x: 23.5, z: 36.6 },
+  { x: 24.5, z: 36.6 },
+];
+export const NPC_LANE_Z = 37.7;
+export const NPC_SPAWN_XS = [4, 36];
+
+export const PLAYER_SPAWN_HOME = { x: 19.5, z: 29.5 };
+export const PLAYER_SPAWN_VISIT = { x: 19.5, z: 34.5 };
+export const PAK_TANI_SPOT = { x: 13.4, z: 34.5 };
+export const RESEARCH_BOARD_CELL: [number, number] = [25, 34];
+
+// ============================================================================
+// Motor Fast Travel & Distrik Pasar Kota
+// ============================================================================
+export const FARM_MOTOR = { x: 16, z: 34.5 };
+export const FARM_MOTOR_CELLS: Array<[number, number]> = [
+  [15, 34],
+  [16, 34],
+];
+export const FARM_DISMOUNT = { x: 17.6, z: 34.6 };
+export const TOWN_MOTOR = { x: 5.5, z: 22.3 };
+export const TOWN_DISMOUNT = { x: 6.9, z: 22.6 };
+/** area jalan kaki kota (sel inklusif) */
+export const TOWN_WALK: CellRect = { minX: 4, maxX: 35, minZ: 19, maxZ: 30 };
+export const TOWN_SHOP_FRONT_Z = 18;
+export type TownShopKind = 'seed' | 'upgrade' | 'fish' | 'toy' | 'boutique' | 'bakery';
+export interface TownShopDef {
+  kind: TownShopKind;
+  name: string;
+  keeper: string;
+  minX: number;
+  maxX: number;
+  lines: string[];
+}
+export const TOWN_SHOPS: TownShopDef[] = [
+  { kind: 'seed', name: 'Toko Benih Buah & Sayur', keeper: 'Bu Ningsih', minX: 8, maxX: 12, lines: [] },
+  { kind: 'upgrade', name: 'Bengkel & Pelatihan Tani', keeper: 'Mas Joko', minX: 13, maxX: 17, lines: [] },
+  {
+    kind: 'fish',
+    name: 'Toko Ikan Segar',
+    keeper: 'Pak Bahar',
+    minX: 18,
+    maxX: 21,
+    lines: ['Ikan kakap baru turun dari kapal pagi ini!', 'Kalau panen melimpah, mampir beli ikan buat lauk, ya!', 'Esnya kubuat dari air sumur kebun lho, segar!'],
+  },
+  {
+    kind: 'toy',
+    name: 'Toko Mainan Ceria',
+    keeper: 'Kak Rina',
+    minX: 22,
+    maxX: 25,
+    lines: ['Bebek karet ini paling laris minggu ini!', 'Anak-anak suka balok warna-warni. Mirip petak kebunmu!', 'Mampir lagi kalau sudah panen besar, ya!'],
+  },
+  {
+    kind: 'boutique',
+    name: 'Butik Baju Ceria',
+    keeper: 'Tante Mira',
+    minX: 26,
+    maxX: 29,
+    lines: ['Topi jerami kamu keren sekali!', 'Koleksi kemeja pantai baru saja datang.', 'Warna tenda kiosmu bisa jadi inspirasi baju musim depan!'],
+  },
+  {
+    kind: 'bakery',
+    name: 'Kedai Roti & Kopi',
+    keeper: 'Pak Darto',
+    minX: 30,
+    maxX: 34,
+    lines: ['Roti pisang hangat, baru keluar oven!', 'Kopi tubruk biar semangat bertani seharian.', 'Selai jeruk kami pakai jeruk dari petani sekitar lho.'],
+  },
+];
+export const TOWN_BLOCKED_CELLS: Array<[number, number]> = [
+  [5, 22],
+  [19, 28],
+  [20, 28],
+  [19, 29],
+  [20, 29],
+  [14, 29],
+  [26, 29],
+  [10, 29],
+  [30, 29],
+  [31, 20],
+  [33, 20],
+];
+export type TravelPath = Array<[number, number]>;
+/*
+ * Geografi tetap: Distrik Pasar Kota ada di sebelah KIRI (-X) kebun.
+ *  Kebun → kota : keluar parkiran, belok kiri, melaju ke -X.
+ *  Tiba di kota : masuk dari ujung kiri jalan kota (-X) menuju parkiran.
+ *  Kota → kebun : keluar parkiran kota, kembali ke ujung kiri (-X) — arah asal.
+ *  Tiba di kebun: masuk dari ujung KIRI jalan (-X), menghadap +X, berhenti di parkiran samping gerbang.
+ */
+export const FARM_DEPART_PATH: TravelPath = [
+  [16, 34.5],
+  [15.4, 37.4],
+  [-9, 37.4],
+];
+export const TOWN_ARRIVE_PATH: TravelPath = [
+  [-6, 25.4],
+  [5.5, 25.4],
+  [5.5, 22.3],
+];
+export const TOWN_DEPART_PATH: TravelPath = [
+  [5.5, 22.3],
+  [4.9, 25.4],
+  [-8, 25.4],
+];
+export const FARM_ARRIVE_PATH: TravelPath = [
+  [-9, 37.4],
+  [15.4, 37.4],
+  [16, 34.5],
+];
+/** Arah motor terparkir di kebun = arah segmen terakhir jalur tiba (tanpa lompatan saat berhenti) */
+export const FARM_MOTOR_HEADING = Math.atan2(16 - 15.4, 34.5 - 37.4);
+
+export const rectContains = (r: CellRect, x: number, z: number): boolean =>
+  x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+
+/** Sel yang tidak boleh ditempati dekorasi/rintangan (bangunan tetap & jalur) */
+export const RESERVED_CELLS: Set<number> = (() => {
+  const s = new Set<number>();
+  const addRect = (r: CellRect) => {
+    for (let x = r.minX; x <= r.maxX; x++) for (let z = r.minZ; z <= r.maxZ; z++) s.add(cellIndex(x, z));
+  };
+  addRect(HOUSE_RECT);
+  addRect(WELL_RECT);
+  addRect(KIOSK_RECT);
+  HOUSE_DOOR_CELLS.forEach(([x, z]) => s.add(cellIndex(x, z)));
+  FIXED_PATH_CELLS.forEach(([x, z]) => s.add(cellIndex(x, z)));
+  FIXED_LANTERN_CELLS.forEach(([x, z]) => s.add(cellIndex(x, z)));
+  s.add(cellIndex(EXPAND_SIGN_CELL[0], EXPAND_SIGN_CELL[1]));
+  GATE_XS.forEach((x) => s.add(cellIndex(x, FRONT_FENCE_Z)));
+  FARM_MOTOR_CELLS.forEach(([x, z]) => s.add(cellIndex(x, z)));
+  s.add(cellIndex(RESEARCH_BOARD_CELL[0], RESEARCH_BOARD_CELL[1]));
+  // akses depan sumur selalu terbuka
+  s.add(cellIndex(21, 24));
+  s.add(cellIndex(22, 24));
+  return s;
+})();
+
+// ============================================================================
+// Ekonomi awal
+// ============================================================================
+export const START_COINS = 150;
+export const WATER_MAX = 6;
+export const SPRINKLER_INTERVAL_MS = 4000;
+export const INTERACT_RADIUS = 1.8;
+export const TUTORIAL_REWARD = 100;
+export const TUTORIAL_EXP = 20;
+
+export const createStarterProgress = (): PlayerProgress => {
+  const seeds = emptyCropCounter();
+  seeds.wortel = 3;
+  seeds.tomat = 2;
+  return {
+    coins: START_COINS,
+    seeds,
+    harvest: emptyCropCounter(),
+    water: 0,
+    waterMax: WATER_MAX,
+    dayCount: 1,
+    tutorialCompleted: false,
+    likedFarmIds: [],
+    totalSales: 0,
+    level: 1,
+    exp: 0,
+    upgrades: defaultUpgrades(),
+    marketTrend: { today: generateTrends(1), tomorrow: generateTrends(1) },
+    kioskOpen: false,
+    today: emptyDailyStats(),
+  };
+};
+
+export const makeId = (prefix: string): string =>
+  `${prefix}_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e9).toString(36)}`;
+
+export const createStarterFarm = (farmName: string): FarmData => {
+  const now = Date.now();
+  const gridObjects: GridObject[] = STARTER_SOIL_CELLS.map(([x, z], i) => ({
+    id: `soil_start_${i}`,
+    type: 'soil',
+    x,
+    z,
+    rot: 0,
+    crop: null,
+  }));
+  return {
+    schemaVersion: 1,
+    farmId: makeId('farm'),
+    farmName: farmName.trim() || 'Kebun Ceria',
+    ownerName: 'Kamu',
+    fenceLevel: 1,
+    marketZone: { canopyColorHex: CANOPY_COLORS[1].hex },
+    wilderness: { seed: (now % 100000) + 1337, clearedCells: [] },
+    gridObjects,
+    likes: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+};
+
+// ============================================================================
+// 3 Kebun Komunitas preset (tertata rapi). Rintangan di dalam pagar dibersihkan
+// oleh FarmApiService (clearInteriorObstacles) saat dimuat.
+// ============================================================================
+interface PresetBuilder {
+  farmId: string;
+  farmName: string;
+  ownerName: string;
+  level: FenceLevel;
+  canopyColorHex: string;
+  seed: number;
+  likes: number;
+  description: string;
+  highlights: CropId[];
+  build: (put: PresetPut) => void;
+}
+
+type PresetPut = (type: DecorItemId, x: number, z: number, opts?: { crop?: CropId; rot?: Rotation; watered?: boolean }) => void;
+
+const presetRand = (n: number): number => {
+  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+export const COMMUNITY_PRESETS: PresetBuilder[] = [
+  {
+    farmId: 'community_nusantara',
+    farmName: 'Kebun Nusantara',
+    ownerName: 'Bu Sari',
+    level: 2,
+    canopyColorHex: '#E63946',
+    seed: 4242,
+    likes: 128,
+    description: 'Rapi penuh pohon mangga, sayur segar, dan lentera hangat.',
+    highlights: ['mangga', 'tomat', 'wortel', 'kubis'],
+    build: (put) => {
+      // Barisan pohon mangga di belakang
+      for (let x = 11; x <= 28; x += 2) put('soil', x, 14, { crop: 'mangga' });
+      for (let x = 12; x <= 27; x += 3) put('path_stone', x, 16);
+      // Blok sayur kiri dengan sprinkler di tengah
+      const veg: CropId[] = ['tomat', 'wortel', 'kubis'];
+      put('sprinkler', 12, 30);
+      for (let z = 28; z <= 31; z++) for (let x = 11; x <= 14; x++) put('soil', x, z, { crop: veg[(x + z) % 3], watered: (x + z) % 2 === 0 });
+      // Blok sayur kanan
+      for (let z = 27; z <= 30; z++) for (let x = 24; x <= 27; x++) put('soil', x, z, { crop: veg[(x * 2 + z) % 3] });
+      // Jalan batu & lentera
+      for (let z = 18; z <= 26; z++) put('path_stone', 20, z);
+      for (let z = 18; z <= 26; z += 4) put('lantern', 23, z);
+      put('lantern', 13, 26);
+      put('lantern', 26, 25);
+      put('bench', 25, 22);
+      put('fruit_rack', 27, 22);
+      for (let x = 11; x <= 14; x++) put('bamboo_fence', x, 26, { rot: 0 });
+      // Mangga tambahan
+      for (let z = 18; z <= 20; z++) put('soil', 12, z, { crop: 'mangga' });
+      for (let z = 18; z <= 20; z++) put('soil', 27, z, { crop: 'mangga' });
+    },
+  },
+  {
+    farmId: 'community_kelapa_bali',
+    farmName: 'Taman Kelapa Bali',
+    ownerName: 'Pak Made',
+    level: 3,
+    canopyColorHex: '#2A9D8F',
+    seed: 9001,
+    likes: 245,
+    description: 'Hutan kelapa teduh, kolam mini, dan sprinkler berputar.',
+    highlights: ['kelapa', 'semangka', 'buah_naga'],
+    build: (put) => {
+      // Hutan kelapa di kiri
+      for (let z = 9; z <= 21; z += 2) for (let x = 7; x <= 12; x += 2) put('soil', x + (z % 4 === 1 ? 1 : 0), z, { crop: 'kelapa' });
+      // Kelapa kanan belakang
+      for (let x = 24; x <= 32; x += 2) put('soil', x, 9, { crop: 'kelapa' });
+      // Kolam mini
+      put('mini_pond', 14, 12);
+      put('mini_pond', 15, 12);
+      put('mini_pond', 30, 14);
+      put('mini_pond', 9, 25);
+      // Ladang semangka + sprinkler
+      for (let z = 27; z <= 31; z++) for (let x = 25; x <= 31; x++) {
+        if (x === 28 && z === 29) put('sprinkler', x, z);
+        else put('soil', x, z, { crop: 'semangka', watered: true });
+      }
+      for (let z = 15; z <= 19; z++) for (let x = 25; x <= 29; x++) {
+        if (x === 27 && z === 17) put('sprinkler', x, z);
+        else put('soil', x, z, { crop: (x + z) % 2 === 0 ? 'semangka' : 'buah_naga', watered: true });
+      }
+      // Jalan kayu
+      for (let z = 12; z <= 26; z++) put('path_wood', 20, z);
+      for (let x = 13; x <= 30; x++) put('path_wood', x, 12);
+      put('coconut_cart', 23, 30);
+      put('bench', 9, 28);
+      put('bench', 11, 28);
+      put('lantern', 21, 13);
+      put('lantern', 19, 21);
+      put('pipe', 13, 25, { rot: 1 });
+      put('pipe', 13, 26, { rot: 1 });
+      put('pipe', 13, 27, { rot: 1 });
+    },
+  },
+  {
+    farmId: 'community_naga_jaya',
+    farmName: 'Pasar Naga Jaya',
+    ownerName: 'Koh Ahong',
+    level: 2,
+    canopyColorHex: '#8338EC',
+    seed: 777,
+    likes: 87,
+    description: 'Deretan tiang buah naga magenta, semangka, dan bangku taman.',
+    highlights: ['buah_naga', 'semangka', 'kubis'],
+    build: (put) => {
+      for (let z = 15; z <= 21; z += 2) for (let x = 22; x <= 28; x++) put('soil', x, z, { crop: 'buah_naga', watered: x % 2 === 0 });
+      for (let z = 14; z <= 21; z += 2) for (let x = 22; x <= 28; x += 3) put('path_wood', x, z);
+      for (let z = 27; z <= 31; z++) for (let x = 11; x <= 14; x++) put('soil', x, z, { crop: z % 2 === 0 ? 'semangka' : 'kubis' });
+      for (let x = 11; x <= 17; x++) put('soil', x, 15, { crop: 'semangka' });
+      for (let x = 11; x <= 17; x++) put('bamboo_fence', x, 17, { rot: 0 });
+      put('bench', 24, 25);
+      put('bench', 26, 25);
+      put('bench', 12, 20);
+      put('lantern', 23, 27);
+      put('lantern', 27, 27);
+      put('fruit_rack', 25, 30);
+      put('fruit_rack', 26, 30);
+      put('coconut_cart', 14, 22);
+      for (let z = 22; z <= 26; z++) put('path_stone', 20, z);
+    },
+  },
+];
+
+export const buildPresetFarm = (p: PresetBuilder, now: number): FarmData => {
+  const bounds = FENCE_LEVELS[p.level].bounds;
+  const taken = new Set<number>();
+  const objects: GridObject[] = [];
+  let counter = 0;
+  const put: PresetPut = (type, x, z, opts) => {
+    if (!isInsideFence(bounds, x, z)) return;
+    const idx = cellIndex(x, z);
+    if (RESERVED_CELLS.has(idx) || taken.has(idx)) return;
+    taken.add(idx);
+    counter += 1;
+    let crop: GridObject['crop'] = null;
+    if (type === 'soil' && opts?.crop) {
+      const def = CROPS[opts.crop];
+      const frac = 0.35 + presetRand(counter + p.seed) * 0.95;
+      crop = {
+        cropId: opts.crop,
+        plantedAt: now - frac * def.growthSec * 1000,
+        bonusSec: 0,
+        isWatered: Boolean(opts.watered),
+        wateredAt: now,
+      };
+    }
+    objects.push({ id: `${p.farmId}_${counter}`, type, x, z, rot: opts?.rot ?? 0, crop });
+  };
+  // Petak awal standar
+  STARTER_SOIL_CELLS.forEach(([x, z], i) => put('soil', x, z, { crop: (['wortel', 'tomat', 'kubis'] as CropId[])[i % 3] }));
+  p.build(put);
+  return {
+    schemaVersion: 1,
+    farmId: p.farmId,
+    farmName: p.farmName,
+    ownerName: p.ownerName,
+    fenceLevel: p.level,
+    marketZone: { canopyColorHex: p.canopyColorHex },
+    wilderness: { seed: p.seed, clearedCells: [] },
+    gridObjects: objects,
+    likes: p.likes,
+    createdAt: now,
+    updatedAt: now,
+  };
+};

@@ -1,0 +1,213 @@
+import {
+  BED_WORLD,
+  CROPS,
+  EXPAND_SIGN_CELL,
+  FARM_MOTOR,
+  FENCE_LEVELS,
+  HOUSE_DOOR_WORLD,
+  INTERACT_RADIUS,
+  KIOSK_RECT,
+  OBSTACLES,
+  RESEARCH_BOARD_CELL,
+  TOWN_MOTOR,
+  TOWN_SHOPS,
+  TOWN_SHOP_FRONT_Z,
+  WELL_RECT,
+  cellIndex,
+  inMap,
+  isInsideFence,
+  isKioskHours,
+} from '../data/catalog';
+import type { FarmData, GameLocation, GameMode, Interaction, InteractionKind, InteractionScope, NpcState, PlayerProgress, Screen } from '../types/game';
+import { cropProgress } from './CropMath';
+import { objectMapOf, rectDistance } from './FarmIndex';
+import { playerRuntime } from './runtime';
+import { getActiveObstacles } from './Wilderness';
+
+export interface InteractionContext {
+  screen: Screen;
+  mode: GameMode;
+  sleeping: boolean;
+  traveling: boolean;
+  location: GameLocation;
+  clockMinutes: number;
+  farm: FarmData;
+  visitFarm: FarmData | null;
+  progress: PlayerProgress;
+  npcs: NpcState[];
+}
+
+type Candidate = Omit<Interaction, 'scope' | 'key'>;
+
+const make = (kind: InteractionKind, label: string, enabled: boolean, x: number, z: number, cell: number, cost?: number): Candidate => ({
+  kind,
+  label,
+  enabled,
+  x,
+  z,
+  cell,
+  cost,
+});
+
+/** Label, ikon, mode tombol, dan eksekusi semuanya membaca objek ini; kunci memuat peta asalnya */
+const finalize = (c: Candidate | null, scope: InteractionScope): Interaction | null =>
+  c ? { ...c, scope, key: `${scope}:${c.kind}:${c.cell}:${c.label}:${c.enabled ? 1 : 0}` } : null;
+
+/** Distrik Pasar Kota: motor pulang, toko benih, bengkel, dan toko suasana */
+const resolveTown = (px: number, pz: number): Candidate | null => {
+  const R = INTERACT_RADIUS;
+  const cands: Array<{ d: number; it: Candidate }> = [];
+  const dMotor = Math.hypot(px - TOWN_MOTOR.x, pz - TOWN_MOTOR.z);
+  if (dMotor <= R + 0.2) cands.push({ d: dMotor, it: make('ride_home', 'Pulang ke Kebun', true, TOWN_MOTOR.x, TOWN_MOTOR.z, -30) });
+  TOWN_SHOPS.forEach((shop, i) => {
+    const d = rectDistance({ minX: shop.minX, maxX: shop.maxX, minZ: TOWN_SHOP_FRONT_Z, maxZ: TOWN_SHOP_FRONT_Z }, px, pz);
+    if (d > R) return;
+    const cx = (shop.minX + shop.maxX + 1) / 2;
+    const cz = TOWN_SHOP_FRONT_Z + 1.4;
+    if (shop.kind === 'seed') cands.push({ d, it: make('seed_shop', 'Toko Benih', true, cx, cz, -10) });
+    else if (shop.kind === 'upgrade') cands.push({ d, it: make('upgrade_shop', 'Bengkel & Latihan', true, cx, cz, -11) });
+    else cands.push({ d: d + 0.05, it: make('town_chat', 'Ngobrol', true, cx, cz, -20 - i) });
+  });
+  if (cands.length === 0) return null;
+  cands.sort((a, b) => a.d - b.d);
+  return cands[0].it;
+};
+
+/**
+ * resolveNearbyAction — penentu Tombol Aksi Kontekstual yang deterministik.
+ * 1) Cek peta aktif DULU: di kota hanya toko & motor pulang; di kebun hanya objek kebun.
+ * 2) Hitung ulang dari nol tiap panggilan; tidak ada target valid dalam radius → null (tombol netral).
+ * Dipanggil dari interval (bukan useFrame) agar update React tetap di luar render loop.
+ */
+export const resolveInteraction = (ctx: InteractionContext): Interaction | null => {
+  if (ctx.screen !== 'PLAYING' || ctx.sleeping || ctx.traveling || ctx.mode === 'decor') return null;
+  const px = playerRuntime.pos.x;
+  const pz = playerRuntime.pos.z;
+  if (ctx.location === 'town') return finalize(resolveTown(px, pz), 'town');
+  const isVisit = ctx.mode === 'visit';
+  return finalize(resolveFarm(ctx, px, pz), isVisit ? 'visit' : 'farm');
+};
+export const resolveNearbyAction = resolveInteraction;
+
+/** Hanya objek milik kebun (petak, sumur, rumah/kasur, papan perluas, kios, motor berangkat, rintangan) */
+const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate | null => {
+  const farm = ctx.mode === 'visit' ? ctx.visitFarm : ctx.farm;
+  if (!farm) return null;
+  const isVisit = ctx.mode === 'visit';
+  const R = INTERACT_RADIUS;
+
+  // Di dalam rumah: kasur & pintu keluar
+  if (playerRuntime.insideHouse) {
+    const dBed = Math.hypot(px - BED_WORLD.x, pz - BED_WORLD.z);
+    if (dBed <= R) {
+      return isVisit
+        ? make('sleep', 'Kasur Tetangga', false, BED_WORLD.x, BED_WORLD.z, -2)
+        : make('sleep', 'Tidur', true, BED_WORLD.x, BED_WORLD.z, -2);
+    }
+    if (pz > 24.9) return make('exit_house', 'Keluar Rumah', true, HOUSE_DOOR_WORLD.x, HOUSE_DOOR_WORLD.z, -3);
+    return null;
+  }
+
+  // Tier 0: bangunan & titik penting
+  const tier0: Array<{ d: number; it: Candidate }> = [];
+  const dDoor = Math.hypot(px - HOUSE_DOOR_WORLD.x, pz - HOUSE_DOOR_WORLD.z);
+  if (dDoor <= 1.35) tier0.push({ d: dDoor, it: make('enter_house', 'Masuk Rumah', true, HOUSE_DOOR_WORLD.x, HOUSE_DOOR_WORLD.z, -4) });
+
+  if (!isVisit) {
+    const dWell = rectDistance(WELL_RECT, px, pz);
+    if (dWell <= R) {
+      const full = ctx.progress.water >= ctx.progress.waterMax;
+      tier0.push({ d: dWell, it: make('fetch_water', full ? 'Ember Penuh' : 'Ambil Air', true, 22, 23, -5) });
+    }
+    const dMotor = Math.hypot(px - FARM_MOTOR.x, pz - FARM_MOTOR.z);
+    if (dMotor <= R + 0.2) tier0.push({ d: dMotor, it: make('ride_motor', 'Naik Motor ke Pasar', true, FARM_MOTOR.x, FARM_MOTOR.z, -8) });
+    const dKiosk = rectDistance(KIOSK_RECT, px, pz);
+    if (dKiosk <= R) {
+      const night = !isKioskHours(ctx.clockMinutes);
+      const open = ctx.progress.kioskOpen && !night;
+      const waiting = ctx.npcs.filter((n) => n.phase === 'WAITING');
+      if (open && waiting.length > 0) {
+        const canServe = waiting.some((n) => ctx.progress.harvest[n.order.cropId] >= n.order.qty);
+        tier0.push({ d: dKiosk, it: make('serve', 'Layani Pelanggan', canServe, 23.5, 35, -6) });
+      } else if (night) {
+        tier0.push({ d: dKiosk, it: make('kiosk_toggle', 'Kios buka pukul 06:00', false, 23.5, 35, -9) });
+      } else {
+        tier0.push({ d: dKiosk, it: make('kiosk_toggle', open ? 'Tutup Kios' : 'Buka Kios', true, 23.5, 35, -9) });
+      }
+    }
+    const [rx, rz] = RESEARCH_BOARD_CELL;
+    const dBoard = rectDistance({ minX: rx, maxX: rx, minZ: rz, maxZ: rz }, px, pz);
+    if (dBoard <= R - 0.3) tier0.push({ d: dBoard + 0.2, it: make('research_board', 'Riset Pasar', true, rx + 0.5, rz + 0.5, -12) });
+    const [sx, sz] = EXPAND_SIGN_CELL;
+    const dSign = rectDistance({ minX: sx, maxX: sx, minZ: sz, maxZ: sz }, px, pz);
+    if (dSign <= R) {
+      const cost = FENCE_LEVELS[farm.fenceLevel].upgradeCost;
+      tier0.push({
+        d: dSign,
+        it:
+          cost === null
+            ? make('expand', 'Lahan Maksimal', false, sx + 0.5, sz + 0.5, -7)
+            : make('expand', `Perluas Lahan (${cost})`, ctx.progress.coins >= cost, sx + 0.5, sz + 0.5, -7, cost),
+      });
+    }
+  }
+  if (tier0.length > 0) {
+    tier0.sort((a, b) => a.d - b.d);
+    return tier0[0].it;
+  }
+
+  // Tier 1: petak tanah & rintangan
+  const now = Date.now();
+  const objMap = objectMapOf(farm.gridObjects);
+  const obstacles = isVisit ? null : getActiveObstacles(farm.wilderness);
+  const bounds = FENCE_LEVELS[farm.fenceLevel].bounds;
+  const fx = Math.sin(playerRuntime.facing);
+  const fz = Math.cos(playerRuntime.facing);
+  const cx = Math.floor(px);
+  const cz = Math.floor(pz);
+  let best: Candidate | null = null;
+  let bestScore = Infinity;
+  for (let z = cz - 2; z <= cz + 2; z++) {
+    for (let x = cx - 2; x <= cx + 2; x++) {
+      if (!inMap(x, z)) continue;
+      const wx = x + 0.5;
+      const wz = z + 0.5;
+      const d = Math.hypot(wx - px, wz - pz);
+      if (d > R) continue;
+      const dot = d > 0.01 ? ((wx - px) * fx + (wz - pz) * fz) / d : 1;
+      const score = d - dot * 0.35;
+      if (score >= bestScore) continue;
+      const idx = cellIndex(x, z);
+      const obj = objMap.get(idx);
+      let cand: Candidate | null = null;
+      if (obj && obj.type === 'soil') {
+        const crop = obj.crop;
+        if (!crop) {
+          if (!isVisit) cand = make('plant', 'Tanam', true, wx, wz, idx);
+        } else {
+          const p = cropProgress(crop, now);
+          if (p >= 1) {
+            if (!isVisit) cand = make('harvest', `Panen ${CROPS[crop.cropId].name}`, true, wx, wz, idx);
+          } else if (!crop.isWatered) {
+            cand = isVisit
+              ? make('help_water', 'Bantu Siram', true, wx, wz, idx)
+              : make('water', `Tahan Siram (${ctx.progress.water})`, ctx.progress.water > 0, wx, wz, idx);
+          } else if (!isVisit) {
+            cand = make('growing', `Tumbuh cepat ${Math.floor(p * 10) * 10}%`, false, wx, wz, idx);
+          }
+        }
+      } else if (obstacles && !obj) {
+        const kind = obstacles.get(idx);
+        if (kind && isInsideFence(bounds, x, z)) {
+          const cost = OBSTACLES[kind].clearCost;
+          cand = make('clear', `Bersihkan (${cost})`, ctx.progress.coins >= cost, wx, wz, idx, cost);
+        }
+      }
+      if (cand) {
+        best = cand;
+        bestScore = score;
+      }
+    }
+  }
+  return best;
+};
