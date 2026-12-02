@@ -1,8 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowBigDown, Gift } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { ArrowBigDown, ChevronRight, Gift } from 'lucide-react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { CROP_ORDER, TUTORIAL_EXP, TUTORIAL_REWARD, isKioskHours } from '../data/catalog';
-import { TUTORIAL_ORDER, bigModalOpen, useGameStore, type GameStore } from '../store/useGameStore';
+import { TOUR_STEPS, TUTORIAL_ORDER, bigModalOpen, useGameStore, type GameStore } from '../store/useGameStore';
+import type { TutorialStep } from '../types/game';
+import { WORKERS, WORKER_ORDER } from '../data/workers';
 import { PakTaniAvatar } from './CropIcon';
 import { WoodButton } from './ModalShell';
 
@@ -12,21 +14,55 @@ const isCoarse = () => typeof window !== 'undefined' && window.matchMedia('(poin
 // Lapis 3: panah UI 2D + cincin sorotan pada tombol yang harus ditekan.
 // Target ditentukan dari store (berubah jarang); posisi ditulis via ref DOM per frame.
 // ----------------------------------------------------------------------------
+const HIRE_CARD_LABEL = ['Penanam: tanam otomatis', 'Penyiram: siram otomatis', 'Penjual: jaga kios'];
+
+/** Tur HUD: "id1,id2,…|label" — semua id disorot, label & panah menunjuk id pertama */
+const TOUR_TARGETS: Partial<Record<TutorialStep, string>> = {
+  TOUR_INFO: 'hud-plate,clock-pill|Info kebun, level & jam',
+  TOUR_RESOURCES: 'coin-pill,water-pill,basket-pill|Koin, air & keranjang',
+  TOUR_MAIL_QUEST: 'mail-btn,quest-btn|Surat & Tugas',
+  TOUR_RESEARCH: 'research|Riset Pasar',
+  TOUR_MODES: 'mode-switch|Main · Dekor · Kunjungi',
+  TOUR_CAMERA: 'cam-focus,cam-zoom-in,cam-zoom-out,pause-btn,fullscreen-btn|Kamera & menu',
+  TOUR_CONTROLS: 'joystick,seed-btn,action|Gerak, Benih & Aksi',
+};
+
+/** Mini-tutorial Distrik Pak Tani (kunjungan pertama) */
+const resolveWorkerPointer = (s: GameStore): string | null => {
+  if (s.workerTut === 'talk') return !bigModalOpen(s) && s.interaction?.kind === 'talk_paktani' ? 'action|Bicara dengan Pak Tani!' : null;
+  if (s.workerTut !== 'hire' || !s.modals.hireWorker) return null;
+  const card = s.workerTutCard;
+  if (card < 3) return `hire-${WORKER_ORDER[card]}|${HIRE_CARD_LABEL[card]}`;
+  const affordable = WORKER_ORDER.filter((r) => !s.progress.workers[r].hired && s.progress.coins >= WORKERS[r].cost).sort((a, b) => WORKERS[a].cost - WORKERS[b].cost)[0];
+  return affordable ? `hire-btn-${affordable}|Rekrut di sini!` : 'hireworker-close|Koin kurang — tutup dulu';
+};
+
 const resolvePointer = (s: GameStore): string | null => {
   const t = s.tutorial;
-  if (!t.active || s.screen !== 'PLAYING' || s.traveling || s.sleeping) return null;
+  if (s.screen !== 'PLAYING' || s.traveling || s.sleeping) return null;
+  if (s.location === 'district' && s.workerTut !== 'off') return resolveWorkerPointer(s);
+  if (!t.active) return null;
   if (s.recap) return 'recap-continue|Pencet untuk lanjut!';
   if (t.step === 'FINISH_GUIDE') return s.levelUps.length > 0 ? null : 'tutorial-claim|Ambil hadiahmu!';
   if (s.levelUps.length > 0 || s.modals.pause || s.modals.settings || s.modals.visit || s.modals.howToPlay) return null;
+  // Tur tombol HUD: sorot semua tombol yang dijelaskan (label di tombol pertama)
+  const tour = TOUR_TARGETS[t.step];
+  if (tour && !bigModalOpen(s)) return tour;
+  if (s.modals.mail) return t.step === 'OPEN_MAIL_QUEST' ? (s.progress.quests?.accepted ? 'mail-quests|Lihat tugasmu!' : 'mail-accept|Terima tugas!') : 'mail-close|Tutup dulu';
+  if (s.modals.quests) return 'quests-close|Tutup & lanjut!';
   if (s.modals.research) return 'research-close|Tutup & lanjut!';
   if (s.modals.seedShop) return t.step === 'BUY_SEED_IN_TOWN' ? 'buy-seed|Beli ini!' : 'seedshop-close|Tutup tokonya';
   if (s.modals.upgradeShop) return 'upgradeshop-close|Tutup dulu';
   if (s.plantGesture) return 'swipe-pad|Geser bolak-balik!';
   if (s.modals.seedPicker) return s.seedTargetCell !== null ? 'plant-seed|Pilih benih ini!' : null;
+  // Naik Motor membuka pilihan tujuan → tunjuk Distrik Pasar Kota
+  if (s.modals.fastTravel) return t.step === 'GO_TO_MOTORBIKE' || t.step === 'BUY_SEED_IN_TOWN' ? 'travel-town|Pilih ini!' : 'fasttravel-close|Tutup dulu';
   const it = s.interaction;
   switch (t.step) {
     case 'MOVE':
       return s.settings.controlMode === 'tap' ? null : 'joystick|Geser ini!';
+    case 'OPEN_MAIL_QUEST':
+      return 'mail-btn|Buka surat!';
     case 'MARKET_RESEARCH':
       return 'research|Pencet ini!';
     case 'GO_TO_MOTORBIKE':
@@ -55,8 +91,10 @@ const resolvePointer = (s: GameStore): string | null => {
 };
 
 /** Target yang sudah punya instruksi sendiri (panel geser) cukup diberi cincin sorot, tanpa label */
-const RING_ONLY = new Set(['swipe-pad']);
+const RING_ONLY = new Set(['swipe-pad', 'hire-planter', 'hire-waterer', 'hire-seller']);
 const LABEL_H = 64; // tinggi label + panah
+/** Tombol di kanan kartu modal: label di KIRI tombol agar tak menutupi kartu di bawahnya */
+const LEFT_LABEL = new Set(['travel-town', 'cam-focus', 'cam-zoom-in']);
 const EDGE = 8;
 
 const TutorialPointer = () => {
@@ -66,7 +104,7 @@ const TutorialPointer = () => {
   useEffect(() => {
     const w = wrapRef.current;
     if (!target || !w) return undefined;
-    const id = target.split('|')[0];
+    const id = target.split('|')[0].split(',')[0];
     const closeBtn = id.endsWith('-close');
     // target baru: mulai tersembunyi sampai elemennya benar-benar ditemukan (cegah sisa tampilan target lama)
     w.style.visibility = 'hidden';
@@ -115,7 +153,7 @@ const TutorialPointer = () => {
         const vh = window.innerHeight;
         const roomBelow = r.bottom + LABEL_H + 6 < vh;
         let dir: string;
-        if (closeBtn && r.left > 140) dir = 'left';
+        if ((closeBtn || LEFT_LABEL.has(id)) && r.left > 140) dir = 'left';
         else if (r.top < LABEL_H + 12) dir = 'up';
         else if (inModal && roomBelow) dir = 'up';
         else dir = 'down';
@@ -142,16 +180,57 @@ const TutorialPointer = () => {
     return () => cancelAnimationFrame(raf);
   }, [target]);
   if (!target) return null;
-  const id = target.split('|')[0];
+  const ids = target.split('|')[0].split(',');
+  const id = ids[0];
   return (
-    <div ref={wrapRef} className="tut-pointer" style={{ visibility: 'hidden' }} aria-hidden="true">
+    <>
+      <div ref={wrapRef} className="tut-pointer" style={{ visibility: 'hidden' }} aria-hidden="true">
+        <span className="tut-pointer__ring" />
+        {!RING_ONLY.has(id) && (
+          <span ref={tipRef} className="tut-pointer__tip">
+            <span className="tut-pointer__label">{target.split('|')[1]}</span>
+            <ArrowBigDown className="tut-pointer__arrow" size={34} strokeWidth={2.4} />
+          </span>
+        )}
+      </div>
+      {ids.slice(1).map((x) => (
+        <ExtraRing key={x} id={x} />
+      ))}
+    </>
+  );
+};
+
+/** Sorotan tambahan (tur HUD): cincin bercahaya di tombol lain yang ikut dijelaskan */
+const ExtraRing = ({ id }: { id: string }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const w = ref.current;
+    if (!w) return undefined;
+    let el: HTMLElement | null = null;
+    let raf = 0;
+    let key = '';
+    const loop = () => {
+      if (!el || !el.isConnected) el = document.querySelector<HTMLElement>(`[data-tutorial-target="${id}"]`);
+      const r = el?.getBoundingClientRect();
+      const k = r && r.width > 0 ? `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}` : 'none';
+      if (k !== key) {
+        key = k;
+        if (!r || k === 'none') w.style.visibility = 'hidden';
+        else {
+          w.style.visibility = 'visible';
+          w.style.transform = `translate3d(${Math.round(r.left + r.width / 2)}px,${Math.round(r.top + r.height / 2)}px,0)`;
+          w.style.setProperty('--tw', `${r.width}px`);
+          w.style.setProperty('--th', `${r.height}px`);
+        }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [id]);
+  return (
+    <div ref={ref} className="tut-pointer tut-pointer--extra" style={{ visibility: 'hidden' }} aria-hidden="true">
       <span className="tut-pointer__ring" />
-      {!RING_ONLY.has(id) && (
-        <span ref={tipRef} className="tut-pointer__tip">
-          <span className="tut-pointer__label">{target.split('|')[1]}</span>
-          <ArrowBigDown className="tut-pointer__arrow" size={34} strokeWidth={2.4} />
-        </span>
-      )}
     </div>
   );
 };
@@ -185,10 +264,13 @@ export const TutorialOverlay = () => {
   const modalOpen = useGameStore(bigModalOpen);
   const skip = useGameStore((s) => s.skipTutorial);
   const claim = useGameStore((s) => s.claimTutorialReward);
+  const next = useGameStore((s) => s.tutorialNext);
   const bubbleShown = tutorial.active && !blocking && !traveling && !modalOpen && tutorial.step !== 'FINISH_GUIDE';
-  useBubbleFlag(bubbleShown);
+  // kartu tur ada di tengah layar → toast tak perlu bergeser
+  useBubbleFlag(bubbleShown && !TOUR_STEPS.includes(tutorial.step));
 
-  if (!tutorial.active) return null;
+  // Penunjuk UI tetap dipasang untuk mini-tutorial Distrik Pak Tani walau tutorial utama selesai
+  if (!tutorial.active) return <TutorialPointer />;
 
   let body: JSX.Element | null = null;
   if (tutorial.step === 'FINISH_GUIDE' && !blocking) {
@@ -210,16 +292,19 @@ export const TutorialOverlay = () => {
             </div>
             <ul className="reward-list">
               <li>
+                <b>Bersihkan Lahan Massal</b>: ketuk pohon/batu di dalam pagar, pilih paket 3×3, 1–2 baris, atau semua — makin banyak makin hemat (hingga −35%).
+              </li>
+              <li>
+                Papan <b>Perluas Lahan</b> dekat gerbang membuka hutan di sekitar kebun untuk petak baru.
+              </li>
+              <li>
                 <b>Upgrade Karakter</b> di Bengkel Pasar Kota: jalan lebih cepat, tanam & siram kilat, ember lebih besar.
               </li>
               <li>
-                <b>Mode Dekor</b> untuk memasang sprinkler, lentera, jalan setapak, dan mengganti warna tenda kios.
+                Capai <b>Level 5</b> → Pak Tani mengirim undangan ke <b>Distrik Pertanian</b> untuk merekrut pekerja permanen (Penanam, Penyiram, Penjual).
               </li>
               <li>
-                Papan <b>Perluas Lahan</b> di dekat gerbang membuka hutan sekitar — bersihkan pohon & batu satu per satu.
-              </li>
-              <li>
-                Tombol <b>Kunjungi</b> membawamu ke kebun tetangga. Bantu siram dan beri Like!
+                Jangan lupa: surat <b>3 Tugas Harian</b> tiba tiap pagi, dan cek <b>Riset Pasar</b> untuk harga tren ×1,5.
               </li>
             </ul>
           </div>
@@ -233,21 +318,99 @@ export const TutorialOverlay = () => {
     );
   } else if (bubbleShown) {
     const idx = TUTORIAL_ORDER.indexOf(tutorial.step);
-    let text: string;
+    const isTour = TOUR_STEPS.includes(tutorial.step);
+    const coarse = isCoarse();
+    let title = '';
+    let text: ReactNode;
     switch (tutorial.step) {
+      case 'TOUR_INFO':
+        title = 'Info Kebun, Level, Jam & Cuaca';
+        text = (
+          <>
+            Kiri atas ada <b>nama kebun</b>, <b>Lv. & bar EXP</b> (ketuk untuk detail), lalu <b>jam 24 jam</b> + status <b>Kios BUKA/TUTUP</b>. Ikon <b>cuaca</b>{' '}
+            muncul di jam: hujan menyiram seluruh kebun otomatis, dan saat hujan deras warga berteduh di rumah.
+          </>
+        );
+        break;
+      case 'TOUR_RESOURCES':
+        title = 'Sumber Daya';
+        text = (
+          <>
+            <b>Koin</b> untuk beli benih, upgrade & perluas lahan. <b>Air</b> = isi ember (ambil di Sumur). <b>Keranjang</b> = hasil panen & stok benih — ketuk
+            untuk melihat isinya.
+          </>
+        );
+        break;
+      case 'TOUR_MAIL_QUEST':
+        title = 'Surat & Tugas Harian';
+        text = (
+          <>
+            Tiap pagi Pak Tani mengirim <b>Surat</b> berisi <b>3 Tugas Harian</b> berhadiah Koin & EXP. Klaim hadiahnya di <b>Tugas</b>. Saat Level 5, datang
+            juga surat undangan ke Distrik Pertanian.
+          </>
+        );
+        break;
+      case 'TOUR_RESEARCH':
+        title = 'Riset Pasar';
+        text = (
+          <>
+            Lihat buah & sayur yang <b>lagi tren hari ini</b> dan <b>besok</b>. Komoditas tren dijual <b>×1,5 harga</b> — tanam itu agar untung besar! Titik
+            oranye = tren baru belum dilihat.
+          </>
+        );
+        break;
+      case 'TOUR_MODES':
+        title = 'Mode Main · Dekor · Kunjungi';
+        text = (
+          <>
+            <b>Main</b> = bertani seperti biasa. <b>Dekor</b> = pasang sprinkler, lentera, jalan setapak & ganti warna tenda. <b>Kunjungi</b> = mampir ke kebun
+            tetangga, bantu siram & beri Like.
+          </>
+        );
+        break;
+      case 'TOUR_CAMERA':
+        title = 'Kamera, Jeda & Layar Penuh';
+        text = (
+          <>
+            <b>+ / −</b> untuk zoom, <b>Fokus</b> kembali ke karaktermu. {coarse ? 'Geser layar dengan 1 jari' : 'Klik-tahan lalu geser'} untuk melihat
+            seluruh peta (cubit 2 jari untuk zoom). <b>⏸ Jeda</b> membuka menu & simpan, <b>⛶</b> = layar penuh.
+          </>
+        );
+        break;
+      case 'TOUR_CONTROLS':
+        title = 'Gerak, Benih & Tombol Aksi';
+        text = (
+          <>
+            {controlMode === 'tap' ? (
+              <>
+                <b>Ketuk tanah</b> untuk berjalan.{' '}
+              </>
+            ) : (
+              <>
+                <b>Joystick</b> kiri bawah (atau ketuk tanah) untuk berjalan.{' '}
+              </>
+            )}
+            <b>Benih</b> membuka kantong benih. <b>Tombol Aksi</b> berubah sesuai benda terdekat — Tanam, Siram, Panen, Motor, Kios — lengkap dengan petunjuk
+            kecil cara memakainya.
+          </>
+        );
+        break;
       case 'MOVE':
         text =
           controlMode === 'tap'
-            ? 'Halo, aku Pak Tani! Ketuk tanah di mana saja untuk menggerakkan karaktermu ke sekitar kebun.'
-            : isCoarse()
-              ? 'Halo, aku Pak Tani! Geser joystick di kiri bawah untuk menggerakkan karaktermu ke sekitar kebun.'
-              : 'Halo, aku Pak Tani! Gerakkan karaktermu ke sekitar kebun pakai WASD, joystick, atau klik tanah.';
+            ? 'Sekarang praktik! Ketuk tanah di mana saja untuk menggerakkan karaktermu ke sekitar kebun.'
+            : coarse
+              ? 'Sekarang praktik! Geser joystick di kiri bawah untuk menggerakkan karaktermu ke sekitar kebun.'
+              : 'Sekarang praktik! Gerakkan karaktermu pakai WASD, joystick, atau klik tanah.';
+        break;
+      case 'OPEN_MAIL_QUEST':
+        text = 'Ada surat dari Pak Tani! Ketuk tombol Surat di kiri, baca suratnya (3 tugas langsung diterima), lalu tekan “Lihat Papan Tugas”.';
         break;
       case 'MARKET_RESEARCH':
         text = 'Cek Riset Pasar dulu untuk tahu sayur & buah apa yang lagi banyak dicari hari ini!';
         break;
       case 'GO_TO_MOTORBIKE':
-        text = 'Yuk ke Distrik Pasar Kota naik motor untuk beli benih! Ikuti panah oranye di kakimu ke motor di luar gerbang.';
+        text = 'Yuk ke Distrik Pasar Kota naik motor untuk beli benih! Ikuti panah oranye di kakimu ke motor di luar gerbang, lalu pilih Pasar Kota.';
         break;
       case 'BUY_SEED_IN_TOWN':
         text =
@@ -279,7 +442,47 @@ export const TutorialOverlay = () => {
         text = 'Kalau hari sudah selesai atau malam tiba, tidurlah di rumah untuk melihat rekap penghasilan hari ini dan lanjut ke esok pagi!';
         break;
     }
-    body = (
+    const stepLabel = `Langkah ${idx + 1}/${TUTORIAL_ORDER.length}`;
+    body = isTour ? (
+      // Tur tombol HUD: kartu di TENGAH layar → tidak pernah menutupi tombol tepi yang sedang disorot
+      <div className="tour-card-wrap">
+        <motion.aside
+          key={tutorial.step}
+          className="tutorial-bubble tutorial-bubble--center"
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 340, damping: 26 }}
+          role="dialog"
+          aria-label={title}
+        >
+          <div className="tutorial-bubble__avatar">
+            <PakTaniAvatar size={46} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="tutorial-bubble__step">
+                {stepLabel} · Kenalan dengan tombol
+              </span>
+              <button type="button" className="tutorial-bubble__skip" onClick={skip}>
+                Lewati Tutorial
+              </button>
+            </div>
+            <p className="tutorial-bubble__title">{title}</p>
+            <p className="tutorial-bubble__text">{text}</p>
+            <div className="tutorial-bubble__foot">
+              <div className="tutorial-dots" aria-hidden="true">
+                {TUTORIAL_ORDER.map((st, i) => (
+                  <span key={st} className={i < idx ? 'dot dot--done' : i === idx ? 'dot dot--now' : 'dot'} />
+                ))}
+              </div>
+              <button type="button" className="tutorial-bubble__next" onClick={next} data-tutorial-target="tour-next">
+                Lanjut <ChevronRight size={15} strokeWidth={3} />
+              </button>
+            </div>
+          </div>
+        </motion.aside>
+      </div>
+    ) : (
       <AnimatePresence>
         <motion.aside
           key={`${tutorial.step}_${location}`}
@@ -293,17 +496,15 @@ export const TutorialOverlay = () => {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="tutorial-bubble__step">
-                Langkah {idx + 1} dari {TUTORIAL_ORDER.length}
-              </span>
+              <span className="tutorial-bubble__step">{stepLabel}</span>
               <button type="button" className="tutorial-bubble__skip" onClick={skip}>
                 Lewati Tutorial
               </button>
             </div>
             <p className="tutorial-bubble__text">{text}</p>
             <div className="tutorial-dots" aria-hidden="true">
-              {TUTORIAL_ORDER.map((s, i) => (
-                <span key={s} className={i < idx ? 'dot dot--done' : i === idx ? 'dot dot--now' : 'dot'} />
+              {TUTORIAL_ORDER.map((st, i) => (
+                <span key={st} className={i < idx ? 'dot dot--done' : i === idx ? 'dot dot--now' : 'dot'} />
               ))}
             </div>
           </div>

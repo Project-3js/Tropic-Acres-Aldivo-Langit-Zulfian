@@ -139,6 +139,67 @@ export interface DailyStats {
   sales: Partial<Record<CropId, { qty: number; coins: number }>>;
 }
 
+// ---------------------------------------------------------------------------
+// v1.6 — cuaca, surat, daily quest, pekerja
+// ---------------------------------------------------------------------------
+export type WeatherType = 'cerah' | 'mendung' | 'gerimis' | 'hujan' | 'hujan_deras';
+
+export interface WeatherState {
+  /** cuaca yang sedang berlangsung */
+  current: WeatherType;
+  /** hari tempat cuaca ini diundi */
+  day: number;
+  /** menit jam (0–1439) saat cuaca berubah sekali di tengah hari; -1 = tidak berubah */
+  changeAt: number;
+  next: WeatherType | null;
+  /** hari terakhir terjadi hujan deras (−99 = belum pernah) */
+  lastHeavyDay: number;
+}
+
+export type MailKind = 'daily' | 'invite' | 'info';
+export interface MailItem {
+  id: string;
+  kind: MailKind;
+  title: string;
+  body: string;
+  day: number;
+  read: boolean;
+  createdAt: number;
+}
+
+export type QuestKind = 'plant' | 'water' | 'harvest' | 'serve' | 'earn' | 'clear';
+export interface DailyQuest {
+  id: string;
+  kind: QuestKind;
+  /** null = komoditas apa saja */
+  cropId: CropId | null;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardExp: number;
+  claimed: boolean;
+}
+export interface QuestBoard {
+  day: number;
+  /** surat harian sudah dibaca / tugas diterima → progres mulai tercatat */
+  accepted: boolean;
+  list: DailyQuest[];
+  bonusClaimed: boolean;
+}
+
+export type WorkerRole = 'planter' | 'waterer' | 'seller';
+export interface WorkerState {
+  hired: boolean;
+  /** false = sedang diistirahatkan pemain */
+  active: boolean;
+}
+export interface GameFlags {
+  /** surat undangan Distrik Pertanian Pak Tani sudah dikirim */
+  inviteSent: boolean;
+  workerTutorialDone: boolean;
+  districtVisited: boolean;
+}
+
 export interface PlayerProgress {
   coins: number;
   seeds: CropCounter;
@@ -156,10 +217,27 @@ export interface PlayerProgress {
   marketTrend: MarketTrend;
   kioskOpen: boolean;
   today: DailyStats;
+  weather: WeatherState;
+  mail: MailItem[];
+  quests: QuestBoard | null;
+  workers: Record<WorkerRole, WorkerState>;
+  /** preferensi benih untuk Budi si Penanam */
+  workerSeedPref: CropId | 'auto';
+  flags: GameFlags;
 }
 
 export type TutorialStep =
+  // tur singkat seluruh tombol HUD (tombol "Lanjut")
+  | 'TOUR_INFO'
+  | 'TOUR_RESOURCES'
+  | 'TOUR_MAIL_QUEST'
+  | 'TOUR_RESEARCH'
+  | 'TOUR_MODES'
+  | 'TOUR_CAMERA'
+  | 'TOUR_CONTROLS'
+  // praktik gameplay interaktif
   | 'MOVE'
+  | 'OPEN_MAIL_QUEST'
   | 'MARKET_RESEARCH'
   | 'GO_TO_MOTORBIKE'
   | 'BUY_SEED_IN_TOWN'
@@ -177,7 +255,7 @@ export interface TutorialState {
   boughtInTown: boolean;
 }
 
-export type TutorialEvent = 'moved' | 'research_opened' | 'arrived_town' | 'seed_bought' | 'returned_home' | 'planted' | 'watered' | 'sold' | 'slept';
+export type TutorialEvent = 'tour_next' | 'quests_opened' | 'moved' | 'research_opened' | 'arrived_town' | 'seed_bought' | 'returned_home' | 'planted' | 'watered' | 'sold' | 'slept';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type ControlMode = 'both' | 'joystick' | 'tap';
@@ -202,7 +280,8 @@ export interface SaveGame {
   savedAt: number;
 }
 
-export type GameLocation = 'farm' | 'town';
+/** farm = kebun sendiri · town = Distrik Pasar Kota · district = Distrik Pertanian Pak Tani (Lv. 5) */
+export type GameLocation = 'farm' | 'town' | 'district';
 
 export interface RecapData {
   day: number;
@@ -253,6 +332,8 @@ export interface NpcState {
   look: NpcLook;
   /** true jika pergi tanpa membeli (kesabaran habis) */
   unhappy: boolean;
+  /** v1.6: berbalik pulang dari titik x ini di jalur (mis. hujan deras saat masih berjalan) */
+  turnX?: number;
 }
 
 export type InteractionKind =
@@ -274,10 +355,11 @@ export type InteractionKind =
   | 'research_board'
   | 'seed_shop'
   | 'upgrade_shop'
-  | 'town_chat';
+  | 'town_chat'
+  | 'talk_paktani';
 
 /** Peta tempat sebuah aksi kontekstual berlaku */
-export type InteractionScope = 'farm' | 'town' | 'visit';
+export type InteractionScope = 'farm' | 'town' | 'visit' | 'district';
 
 export interface Interaction {
   kind: InteractionKind;
@@ -331,7 +413,13 @@ export type ModalId =
   | 'inventory'
   | 'research'
   | 'seedShop'
-  | 'upgradeShop';
+  | 'upgradeShop'
+  | 'mail'
+  | 'quests'
+  | 'bulkClear'
+  | 'fastTravel'
+  | 'hireWorker'
+  | 'workers';
 
 export interface DecorUIState {
   tab: DecorTab;

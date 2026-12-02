@@ -23,6 +23,7 @@ export const FullscreenToggle = ({ className = '' }: { className?: string }) => 
       onClick={() => (fullscreen ? void exitFullscreen() : void enterFullscreen())}
       title={label}
       aria-label={label}
+      data-tutorial-target="fullscreen-btn"
     >
       {fullscreen ? <Minimize size={20} /> : <Maximize size={20} />}
     </button>

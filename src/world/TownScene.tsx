@@ -18,6 +18,8 @@ import {
   waterMaterial,
 } from './AssetRegistry';
 import { Motorbike } from './Motorbike';
+import { pushUmbrella } from './Umbrellas';
+import { weatherRuntime } from '../systems/Weather';
 
 // ============================================================================
 // Distrik Pasar Kota — lantai 1 tekstur, semua properti statis dipanggang ke 1 mesh,
@@ -146,9 +148,13 @@ export const TownAmbientNPCs = memo(() => {
     if (useGameStore.getState().location !== 'town') return;
     const dt = Math.min(rawDt, 0.05);
     const t = state.clock.elapsedTime;
+    // Hujan deras: warga berteduh di rumah — jalanan kosong
+    const hide = weatherRuntime.heavy;
     townWalkers.forEach((w, i) => {
       const m = meshes.current[i];
       if (!m) return;
+      m.visible = !hide;
+      if (hide) return;
       let moving = false;
       if (w.wait > 0) {
         w.wait -= dt;
@@ -174,6 +180,7 @@ export const TownAmbientNPCs = memo(() => {
       const sw = moving ? Math.sin(w.phase) : 0;
       m.position.set(w.x, moving ? Math.abs(sw) * 0.05 : Math.sin(t * 1.6 + i) * 0.01, w.z);
       m.rotation.set(0, w.facing, sw * 0.09);
+      pushUmbrella(w.x, m.position.y, w.z, w.facing, 0.9, sw);
     });
   }, 5);
   const mat = vertexMaterial(false);

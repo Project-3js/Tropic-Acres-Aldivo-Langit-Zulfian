@@ -16,6 +16,9 @@ import { GameWorld } from './world/GameWorld';
 import { MarketResearchModal } from './ui/MarketResearchModal';
 import { DailyRecapModal, LevelUpModal } from './ui/ProgressModals';
 import { SeedShopModal, UpgradeShopModal } from './ui/TownShopModals';
+import { MailModal, QuestModal } from './ui/MailQuestModals';
+import { BulkClearModal } from './ui/BulkClearModal';
+import { DistrictGuide, FastTravelModal, HireWorkerModal, WorkersModal } from './ui/DistrictModals';
 
 export default function App() {
   const screen = useGameStore((s) => s.screen);
@@ -91,6 +94,7 @@ export default function App() {
       <AnimatePresence>{screen === 'MAIN_MENU' && <MainMenu key="menu" />}</AnimatePresence>
       {screen === 'PLAYING' && <GameHUD />}
       <FloatingTextLayer />
+      {screen === 'PLAYING' && <DistrictGuide />}
       {screen === 'PLAYING' && <TutorialOverlay />}
       <PauseModal />
       <SettingsModal />
@@ -99,6 +103,12 @@ export default function App() {
       <MarketResearchModal />
       <SeedShopModal />
       <UpgradeShopModal />
+      <MailModal />
+      <QuestModal />
+      <BulkClearModal />
+      <FastTravelModal />
+      <HireWorkerModal />
+      <WorkersModal />
       <DailyRecapModal />
       <LevelUpModal />
       <ToastLayer />

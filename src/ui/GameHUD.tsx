@@ -5,8 +5,12 @@ import {
   BarChart3,
   BedDouble,
   Bike,
+  Footprints,
+  LocateFixed,
   Lock,
   MessageCircle,
+  Minus,
+  Plus,
   Moon,
   Sunset,
   Wrench,
@@ -21,8 +25,6 @@ import {
   Map as MapIcon,
   Paintbrush,
   Pause,
-  RotateCcw,
-  RotateCw,
   ShoppingBasket,
   Smartphone,
   Sprout,
@@ -30,21 +32,23 @@ import {
   Sun,
   Waves,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CropIcon } from './CropIcon';
-import { CROPS, CROP_ORDER, DAY_START, KIOSK_CLOSE, formatClock, levelProgress, upgradeValue, MAX_LEVEL, yieldLabel } from '../data/catalog';
+import { CROPS, CROP_ORDER, DAY_START, EXP_REWARD, KIOSK_CLOSE, LEVEL_EXP, UPGRADES, UPGRADE_ORDER, cropsUnlockedAt, formatClock, levelProgress, upgradeValue, MAX_LEVEL, yieldLabel } from '../data/catalog';
 import { cropProgress, secondsLeft } from '../systems/CropMath';
 import { objectMapOf } from '../systems/FarmIndex';
 import { kioskIsOpen, useGameStore } from '../store/useGameStore';
 import { registerHoldRing, startWaterHold, stopWaterHold } from '../systems/Gestures';
-import { cameraRuntime, emitParticles, envRuntime, holdRuntime, inputRuntime, playActionAnim } from '../systems/runtime';
+import { cameraRuntime, emitParticles, envRuntime, focusOnPlayer, holdRuntime, inputRuntime, playActionAnim } from '../systems/runtime';
 import { SoundEngine } from '../systems/SoundEngine';
 import type { CropId, InteractionKind, TutorialStep } from '../types/game';
 import { CoinIcon, DropIcon } from './CropIcon';
 import { DecorPanel } from './DecorPanel';
+import { DISTRICT_UNLOCK_LEVEL } from '../data/workers';
+import { SideRail } from './SideRail';
+import { WEATHER_HINT, WeatherBadge, WeatherGlyph } from './WeatherIcon';
+import { WEATHER_INFO } from '../systems/Weather';
 import { FullscreenToggle } from './FullscreenToggle';
 
 const ACTION_ICONS: Record<InteractionKind, ReactNode> = {
@@ -67,6 +71,47 @@ const ACTION_ICONS: Record<InteractionKind, ReactNode> = {
   seed_shop: <Sprout size={34} strokeWidth={2.6} />,
   upgrade_shop: <Wrench size={32} strokeWidth={2.6} />,
   town_chat: <MessageCircle size={32} strokeWidth={2.6} />,
+  talk_paktani: <MessageCircle size={32} strokeWidth={2.6} />,
+};
+
+/** Sub-teks instruksi mikro di bawah label tombol Aksi */
+const ACTION_HINT: Record<InteractionKind, string> = {
+  plant: 'Geser',
+  water: 'Tahan',
+  harvest: 'Ketuk',
+  growing: 'Tunggu',
+  fetch_water: 'Isi ember',
+  enter_house: 'Masuk',
+  exit_house: 'Keluar',
+  sleep: 'Ganti hari',
+  clear: 'Pilih paket',
+  expand: 'Perluas',
+  serve: 'Layani',
+  help_water: 'Bantu',
+  ride_motor: 'Pergi',
+  ride_home: 'Pulang',
+  kiosk_toggle: 'Buka / Layani',
+  research_board: 'Lihat tren',
+  seed_shop: 'Belanja',
+  upgrade_shop: 'Upgrade',
+  town_chat: 'Ngobrol',
+  talk_paktani: 'Bicara',
+};
+
+const actionText = (it: { kind: InteractionKind; label: string; enabled: boolean }): { title: string; hint: string } => {
+  switch (it.kind) {
+    case 'water':
+      return { title: it.label.replace('Tahan ', ''), hint: it.enabled ? 'Tahan' : 'Ember kosong' };
+    case 'ride_motor':
+      return { title: 'Motor', hint: 'Pergi' };
+    case 'kiosk_toggle':
+      if (!it.enabled) return { title: 'Kios', hint: 'Buka 06:00' };
+      return it.label.startsWith('Tutup') ? { title: 'Kios', hint: 'Tutup' } : { title: 'Kios', hint: 'Buka / Layani' };
+    case 'serve':
+      return { title: 'Kios', hint: it.enabled ? 'Layani' : 'Stok kurang' };
+    default:
+      return { title: it.label, hint: ACTION_HINT[it.kind] };
+  }
 };
 
 const ACTION_STEPS: TutorialStep[] = ['GO_TO_MOTORBIKE', 'BUY_SEED_IN_TOWN', 'RETURN_HOME_MOTORBIKE', 'INTERACTIVE_PLANT', 'INTERACTIVE_WATER', 'HARVEST_AND_SELL', 'SLEEP_NEXT_DAY'];
@@ -77,7 +122,7 @@ const ACTION_STEPS: TutorialStep[] = ['GO_TO_MOTORBIKE', 'BUY_SEED_IN_TOWN', 'RE
 const CoinPill = () => {
   const coins = useGameStore((s) => s.progress.coins);
   return (
-    <div className="hud-pill" title="Koin">
+    <div className="hud-pill" title="Koin — untuk benih, upgrade, perluas lahan & pekerja" data-tutorial-target="coin-pill">
       <CoinIcon size={22} />
       <motion.span key={coins} initial={{ scale: 1.35, color: '#C77C00' }} animate={{ scale: 1, color: '#5C3A1C' }} className="hud-pill__value">
         {coins.toLocaleString('id-ID')}
@@ -90,7 +135,7 @@ const WaterPill = () => {
   const water = useGameStore((s) => s.progress.water);
   const max = useGameStore((s) => s.progress.waterMax);
   return (
-    <div className="hud-pill" title="Ember air">
+    <div className="hud-pill" title="Air di ember — isi di Sumur, dipakai untuk menyiram" data-tutorial-target="water-pill">
       <DropIcon size={20} fill={water > 0 ? '#3EC5E8' : '#B9C7CC'} />
       <span className="hud-pill__value">
         {water}/{max}
@@ -117,7 +162,8 @@ const BasketPill = () => {
         if (open) st.closeModal('inventory');
         else st.openModal('inventory');
       }}
-      title="Keranjang panen"
+      title="Keranjang panen — ketuk untuk melihat hasil panen & stok benih"
+      data-tutorial-target="basket-pill"
     >
       <ShoppingBasket size={20} className="text-wood" />
       <span className="hud-pill__value">{total}</span>
@@ -135,7 +181,7 @@ const ModeSwitcher = () => {
     { id: 'visit', label: 'Kunjungi', icon: <MapIcon size={17} /> },
   ];
   return (
-    <div className="mode-switch" role="tablist">
+    <div className="mode-switch" role="tablist" data-tutorial-target="mode-switch">
       {items.map((it) => (
         <button
           key={it.id}
@@ -190,14 +236,129 @@ const VisitControls = () => {
 const LevelBadge = () => {
   const level = useGameStore((s) => s.progress.level);
   const exp = useGameStore((s) => s.progress.exp);
+  const open = useGameStore((s) => s.hudPop === 'level');
+  const setHudPop = useGameStore((s) => s.setHudPop);
   const pct = levelProgress(level, exp) * 100;
   return (
-    <div className="lv-row" title={level >= MAX_LEVEL ? 'Level maksimal' : `EXP ${exp}`}>
+    <button
+      type="button"
+      className={`lv-row lv-row--btn ${open ? 'lv-row--on' : ''}`}
+      title="Ketuk untuk melihat progres level & upgrade"
+      aria-label={`Level ${level}, ketuk untuk detail`}
+      aria-expanded={open}
+      onClick={() => {
+        SoundEngine.unlock();
+        setHudPop(open ? null : 'level');
+      }}
+    >
       <span className="lv-badge">Lv. {level}</span>
-      <span className="exp-bar" aria-label={`EXP ${Math.round(pct)}%`}>
+      <span className="exp-bar" aria-hidden="true">
         <span className="exp-bar__fill" style={{ width: `${pct}%` }} />
       </span>
-    </div>
+    </button>
+  );
+};
+
+/** Pop-up ringkas: progres EXP, yang terbuka di level berikutnya, & stat upgrade karakter */
+const LevelPopover = () => {
+  const open = useGameStore((s) => s.hudPop === 'level');
+  const level = useGameStore((s) => s.progress.level);
+  const exp = useGameStore((s) => s.progress.exp);
+  const upgrades = useGameStore((s) => s.progress.upgrades);
+  const setHudPop = useGameStore((s) => s.setHudPop);
+  const maxed = level >= MAX_LEVEL;
+  const need = maxed ? 0 : LEVEL_EXP[level + 1] - exp;
+  const nextCrops = maxed ? [] : cropsUnlockedAt(level + 1);
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <div className="hud-pop-catcher" onPointerDown={() => setHudPop(null)} />
+          <motion.div className="hud-pop hud-pop--level" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} role="dialog" aria-label="Progres level">
+            <div className="hud-pop__head">
+              <span className="lv-badge">Lv. {level}</span>
+              <b>{maxed ? 'Level tertinggi!' : `${exp.toLocaleString('id-ID')} / ${LEVEL_EXP[level + 1].toLocaleString('id-ID')} EXP`}</b>
+              <button type="button" className="icon-btn icon-btn--sm ml-auto" onClick={() => setHudPop(null)} aria-label="Tutup">
+                <X size={14} strokeWidth={3} />
+              </button>
+            </div>
+            <span className="hud-pop__bar">
+              <span style={{ width: `${levelProgress(level, exp) * 100}%` }} />
+            </span>
+            {!maxed && (
+              <p className="hud-pop__line">
+                Butuh <b>{need.toLocaleString('id-ID')} EXP</b> lagi. Dapatkan EXP: tanam +{EXP_REWARD.plant}, siram +{EXP_REWARD.water}, panen +{EXP_REWARD.harvest}, layani +
+                {EXP_REWARD.serve}.
+              </p>
+            )}
+            {!maxed && (
+              <div className="hud-pop__line hud-pop__unlock">
+                <span>Terbuka di Lv. {level + 1}:</span>
+                {nextCrops.map((c) => (
+                  <span key={c} className="hud-pop__chip">
+                    <CropIcon crop={c} size={18} /> {CROPS[c].name}
+                  </span>
+                ))}
+                {level + 1 === DISTRICT_UNLOCK_LEVEL && <span className="hud-pop__chip">Distrik Pak Tani & Pekerja</span>}
+                <span className="hud-pop__chip">Upgrade Lv. {level + 1}</span>
+              </div>
+            )}
+            <p className="hud-pop__sub">Upgrade karakter (Bengkel Pasar Kota):</p>
+            <ul className="hud-pop__stats">
+              {UPGRADE_ORDER.map((u) => (
+                <li key={u}>
+                  <span>{UPGRADES[u].name}</span>
+                  <b>
+                    Lv. {upgrades[u]} · {UPGRADES[u].format(upgradeValue(u, upgrades[u]))}
+                  </b>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/** <html data-hudpop> saat popover HUD terbuka → toast naik ke tepi atas (tidak menimpa popover) */
+const HudPopFlag = () => {
+  const open = useGameStore((s) => s.hudPop !== null);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (open) root.dataset.hudpop = '1';
+    else delete root.dataset.hudpop;
+    return () => {
+      delete root.dataset.hudpop;
+    };
+  }, [open]);
+  return null;
+};
+
+/** Tooltip 1 baris saat pill Jam/Cuaca diketuk */
+const WeatherTip = () => {
+  const open = useGameStore((s) => s.hudPop === 'weather');
+  const weather = useGameStore((s) => s.progress.weather.current);
+  const setHudPop = useGameStore((s) => s.setHudPop);
+  useEffect(() => {
+    if (!open) return undefined;
+    const t = window.setTimeout(() => useGameStore.getState().setHudPop(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [open]);
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <div className="hud-pop-catcher" onPointerDown={() => setHudPop(null)} />
+          <motion.div className="hud-pop hud-pop--weather" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="status">
+            <span className="hud-pop__wx">{weather === 'cerah' ? <Sun size={16} color="#E0A100" /> : <WeatherGlyph weather={weather} size={16} />}</span>
+            <span>
+              <b>{WEATHER_INFO[weather].label}:</b> {WEATHER_HINT[weather].split(' — ')[1] ?? WEATHER_HINT[weather]}. Kios buka 06:00–18:59.
+            </span>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -210,6 +371,7 @@ const ClockPill = () => {
   const mode = useGameStore((s) => s.mode);
   const open = useGameStore((s) => kioskIsOpen(s));
   const toggleKiosk = useGameStore((s) => s.toggleKiosk);
+  const weather = useGameStore((s) => s.progress.weather.current);
   const pillRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
   const sunRef = useRef<HTMLSpanElement>(null);
@@ -237,19 +399,36 @@ const ClockPill = () => {
   }, []);
   const canToggle = location === 'farm' && mode === 'play';
   return (
-    <div ref={pillRef} className="hud-pill clock-pill" title="Jam in-game">
-      <span ref={sunRef} className="inline-flex">
+    <div
+      ref={pillRef}
+      className={`hud-pill clock-pill clock-pill--tap ${weather !== 'cerah' ? 'clock-pill--wx' : ''}`}
+      title={`Jam in-game · Cuaca: ${WEATHER_INFO[weather].label}. ${WEATHER_HINT[weather]}`}
+      data-weather={weather}
+      data-tutorial-target="clock-pill"
+      role="button"
+      tabIndex={0}
+      aria-label={`Jam dan cuaca ${WEATHER_INFO[weather].label}, ketuk untuk info`}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('.kiosk-chip')) return;
+        SoundEngine.unlock();
+        const st = useGameStore.getState();
+        st.setHudPop(st.hudPop === 'weather' ? null : 'weather');
+      }}
+    >
+      <WeatherBadge />
+      <span ref={sunRef} className="inline-flex tod-icon">
         <Sun size={17} />
       </span>
-      <span ref={sunsetRef} className="inline-flex" hidden>
+      <span ref={sunsetRef} className="inline-flex tod-icon" hidden>
         <Sunset size={17} />
       </span>
-      <span ref={moonRef} className="inline-flex" hidden>
+      <span ref={moonRef} className="inline-flex tod-icon" hidden>
         <Moon size={17} />
       </span>
       <span ref={timeRef} className="hud-pill__value">
         06:00
       </span>
+      {weather !== 'cerah' && <span className="weather-label">{WEATHER_INFO[weather].label}</span>}
       <button
         type="button"
         className={`kiosk-chip ${open ? 'kiosk-chip--open' : ''}`}
@@ -258,9 +437,10 @@ const ClockPill = () => {
           if (canToggle) toggleKiosk();
         }}
         disabled={!canToggle}
-        title="Status Kios (ketuk untuk buka/tutup)"
+        title={`Kios ${open ? 'BUKA' : 'TUTUP'} (ketuk untuk buka/tutup)`}
+        aria-label={`Kios ${open ? 'buka' : 'tutup'}`}
       >
-        {open ? 'BUKA' : 'TUTUP'}
+        <span className="kiosk-chip__text">{open ? 'BUKA' : 'TUTUP'}</span>
       </button>
     </div>
   );
@@ -285,20 +465,23 @@ export const FloatingTextLayer = () => {
 const ResearchButton = () => {
   const openResearch = useGameStore((s) => s.openResearch);
   const pulse = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'MARKET_RESEARCH');
+  const fresh = useGameStore((s) => s.researchSeenDay !== s.progress.dayCount);
   return (
     <motion.button
       type="button"
       whileTap={{ scale: 0.88 }}
-      className={`round-btn research-btn ${pulse ? 'tutorial-pulse' : ''}`}
+      className={`labeled-btn research-btn ${pulse ? 'tutorial-pulse' : ''}`}
       data-tutorial-target="research"
       onClick={() => {
         SoundEngine.unlock();
         openResearch();
       }}
-      title="Riset Pasar"
-      aria-label="Riset Pasar"
+      title={fresh ? 'Riset Pasar — tren baru hari ini!' : 'Riset Pasar'}
+      aria-label={fresh ? 'Riset Pasar, tren baru hari ini' : 'Riset Pasar'}
     >
-      <BarChart3 size={20} strokeWidth={2.8} />
+      <BarChart3 size={17} strokeWidth={2.8} />
+      <span className="labeled-btn__text">Riset</span>
+      {fresh && <span className="side-badge side-badge--dot side-badge--orange" aria-hidden="true" />}
     </motion.button>
   );
 };
@@ -315,7 +498,7 @@ const TopBar = () => {
   return (
     <div className="top-bar">
       <div className="top-bar__left">
-        <div className="hud-plate" title={isVisit ? `${visitFarm.farmName} milik ${visitFarm.ownerName}` : undefined}>
+        <div className="hud-plate" title={isVisit ? `${visitFarm.farmName} milik ${visitFarm.ownerName}` : undefined} data-tutorial-target="hud-plate">
           {isVisit ? (
             <>
               <span className="hud-plate__eyebrow">Berkunjung</span>
@@ -323,7 +506,7 @@ const TopBar = () => {
             </>
           ) : (
             <>
-              <span className="hud-plate__name">{location === 'town' ? 'Pasar Kota' : farmName}</span>
+              <span className="hud-plate__name">{location === 'town' ? 'Pasar Kota' : location === 'district' ? 'Balai Tani' : farmName}</span>
               <LevelBadge />
               <span className="hud-plate__meta">Hari ke-{day}</span>
               {mode === 'decor' && <span className="decor-badge">Dekor</span>}
@@ -338,7 +521,7 @@ const TopBar = () => {
       <div className="top-bar__right">
         {!isVisit && <ResearchButton />}
         {isVisit ? <VisitControls /> : location === 'farm' ? <ModeSwitcher /> : null}
-        <motion.button type="button" whileTap={{ scale: 0.88 }} className="round-btn" onClick={() => openModal('pause')} title="Jeda" aria-label="Jeda">
+        <motion.button type="button" whileTap={{ scale: 0.88 }} className="round-btn" onClick={() => openModal('pause')} title="Jeda" aria-label="Jeda" data-tutorial-target="pause-btn">
           <Pause size={18} fill="currentColor" />
         </motion.button>
         <FullscreenToggle />
@@ -351,13 +534,14 @@ const TopBar = () => {
 // Kamera
 // ----------------------------------------------------------------------------
 const CameraControls = () => {
-  const btn = (icon: ReactNode, label: string, fn: () => void) => (
+  const btn = (icon: ReactNode, label: string, title: string, target: string, fn: () => void, text?: string) => (
     <motion.button
       type="button"
       whileTap={{ scale: 0.85 }}
-      className="cam-btn"
-      aria-label={label}
-      title={label}
+      className={`cam-btn ${text ? 'cam-btn--labeled' : ''}`}
+      aria-label={title}
+      title={title}
+      data-tutorial-target={target}
       onClick={() => {
         SoundEngine.unlock();
         SoundEngine.play('click');
@@ -365,22 +549,20 @@ const CameraControls = () => {
       }}
     >
       {icon}
+      {text && <span className="labeled-btn__text">{text}</span>}
+      <span className="sr-only">{label}</span>
     </motion.button>
   );
+  // Kamera terkunci di sudut isometrik: tanpa tombol putar. Geser layar untuk melihat peta.
   return (
     <div className="cam-controls">
-      {btn(<RotateCcw size={18} />, 'Putar kamera ke kiri (Q)', () => {
-        cameraRuntime.azimuthIndex -= 1;
-      })}
-      {btn(<RotateCw size={18} />, 'Putar kamera ke kanan (E)', () => {
-        cameraRuntime.azimuthIndex += 1;
-      })}
-      {btn(<ZoomIn size={18} />, 'Perbesar', () => {
+      {btn(<Plus size={18} strokeWidth={3} />, 'Perbesar', 'Perbesar (zoom in)', 'cam-zoom-in', () => {
         cameraRuntime.targetZoom = Math.min(90, cameraRuntime.targetZoom * 1.18);
       })}
-      {btn(<ZoomOut size={18} />, 'Perkecil', () => {
+      {btn(<Minus size={18} strokeWidth={3} />, 'Perkecil', 'Perkecil (zoom out)', 'cam-zoom-out', () => {
         cameraRuntime.targetZoom = Math.max(20, cameraRuntime.targetZoom / 1.18);
       })}
+      {btn(<LocateFixed size={17} strokeWidth={2.6} />, 'Fokus', 'Fokus ke karakter (C)', 'cam-focus', focusOnPlayer, 'Fokus')}
     </div>
   );
 };
@@ -476,7 +658,8 @@ const ActionCluster = () => {
             SoundEngine.unlock();
             openSeedPicker(null);
           }}
-          title="Kantong benih"
+          title="Pilih benih untuk ditanam"
+          data-tutorial-target="seed-btn"
         >
           <Sprout size={22} />
           <span>Benih</span>
@@ -529,7 +712,7 @@ const ActionCluster = () => {
           }
           perform(interaction.key);
         }}
-        aria-label={interaction?.label ?? 'Tidak ada aksi'}
+        aria-label={interaction ? `${interaction.label} — ${actionText(interaction).hint}` : 'Dekati objek untuk beraksi'}
       >
         <svg className="hold-ring" viewBox="0 0 100 100" aria-hidden="true" style={{ opacity: isWater ? 1 : 0 }}>
           <circle cx="50" cy="50" r="47" className="hold-ring__track" />
@@ -543,8 +726,9 @@ const ActionCluster = () => {
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 520, damping: 26 }}
         >
-          {interaction ? ACTION_ICONS[interaction.kind] : <Sprout size={30} strokeWidth={2.2} />}
-          <span className="action-btn__label">{interaction ? interaction.label : 'Aksi'}</span>
+          {interaction ? ACTION_ICONS[interaction.kind] : <Footprints size={28} strokeWidth={2.2} />}
+          <span className="action-btn__label">{interaction ? actionText(interaction).title : 'Dekati Objek'}</span>
+          <span className="action-btn__hint">{interaction ? actionText(interaction).hint : 'untuk beraksi'}</span>
         </motion.span>
       </motion.button>
     </div>
@@ -834,6 +1018,11 @@ const InventoryPopover = () => {
               <X size={16} strokeWidth={3} />
             </button>
           </div>
+          <div className="inventory-head" aria-hidden="true">
+            <span className="flex-1">Komoditas</span>
+            <span>Panen</span>
+            <span>Benih</span>
+          </div>
           <ul className="inventory-list">
             {CROP_ORDER.map((c) => (
               <li key={c} className={harvest[c] === 0 ? 'opacity-50' : ''}>
@@ -846,7 +1035,7 @@ const InventoryPopover = () => {
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs font-bold text-[#8a5a33]">Jual hasil panen di kios luar gerbang.</p>
+          <p className="mt-2 text-xs font-bold text-[#8a5a33]">Jual hasil panen di Kios luar gerbang · benih dibeli di Toko Benih Pasar Kota.</p>
         </motion.div>
       )}
     </AnimatePresence>
@@ -882,19 +1071,26 @@ const SleepOverlay = () => {
   );
 };
 
+const TRAVEL_TEXT = {
+  town: 'Menuju Distrik Pasar Kota...',
+  district: 'Menuju Distrik Pertanian Pak Tani...',
+  farm: 'Pulang ke Kebun...',
+} as const;
+
 const TravelOverlay = () => {
   const show = useGameStore((s) => s.travelOverlay);
   // Berdasarkan TUJUAN perjalanan (bukan lokasi saat ini yang berganti di tengah transisi)
-  const toTown = useGameStore((s) => s.travelTo === 'town');
+  const dest = useGameStore((s) => s.travelTo ?? 'farm');
+  const away = dest !== 'farm';
   return (
     <AnimatePresence>
       {show && (
         <motion.div className="travel-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-          {/* Kota ada di sebelah kiri kebun: berangkat melaju ke kiri, pulang melaju ke kanan */}
-          <motion.div initial={{ x: toTown ? 120 : -120 }} animate={{ x: toTown ? -120 : 120 }} transition={{ duration: 0.6, ease: 'easeInOut' }}>
-            <Bike size={64} strokeWidth={2.2} style={{ transform: toTown ? 'scaleX(-1)' : undefined }} />
+          {/* Kota & Distrik Pak Tani ada di sebelah kiri kebun: berangkat melaju ke kiri, pulang melaju ke kanan */}
+          <motion.div initial={{ x: away ? 120 : -120 }} animate={{ x: away ? -120 : 120 }} transition={{ duration: 0.6, ease: 'easeInOut' }}>
+            <Bike size={64} strokeWidth={2.2} style={{ transform: away ? 'scaleX(-1)' : undefined }} />
           </motion.div>
-          <p className="font-display text-2xl">{toTown ? 'Menuju Distrik Pasar Kota…' : 'Pulang ke Kebun…'}</p>
+          <p className="font-display text-2xl">{TRAVEL_TEXT[dest]}</p>
         </motion.div>
       )}
     </AnimatePresence>
@@ -973,6 +1169,10 @@ export const GameHUD = () => {
       <SleepOverlay />
       <TravelOverlay />
       <TopBar />
+      <LevelPopover />
+      <WeatherTip />
+      <HudPopFlag />
+      <SideRail />
       <CameraControls />
       {showJoystick && <Joystick pulse={tutorialMove} />}
       {mode !== 'decor' && controlMode === 'tap' && <p className="tap-hint">Ketuk tanah untuk berjalan</p>}

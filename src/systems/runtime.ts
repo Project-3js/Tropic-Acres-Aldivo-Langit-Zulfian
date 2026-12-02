@@ -30,14 +30,26 @@ export const inputRuntime = {
   keys: new Set<string>(),
 };
 
+/** Sudut isometrik TERKUNCI saat bermain (jalan utama kiri-atas → kanan-bawah, rumah di atas, kios di depan) */
+export const CAMERA_AZIMUTH = Math.PI / 4;
+
 export const cameraRuntime = {
-  azimuthIndex: 0,
-  azimuth: Math.PI / 4,
+  /** sudut aktual (hanya berputar di diorama Main Menu; saat bermain selalu kembali ke CAMERA_AZIMUTH) */
+  azimuth: CAMERA_AZIMUTH,
   targetZoom: 44,
+  /** titik fokus saat free-look (geser layar) & mode Dekor */
   pan: new THREE.Vector3(20, 0, 27),
+  /** true = pemain sedang melihat-lihat (drag); kamera diam sampai karakter bergerak lagi */
+  freeLook: false,
   shake: 0,
-  /** lompat langsung ke pemain (dipakai saat pindah peta di balik layar loading) */
+  /** lompat langsung ke pemain (pindah peta di balik layar loading / tombol Fokus) */
   snap: false,
+};
+
+/** Tombol 🎯 Fokus: kembali ke karakter seketika */
+export const focusOnPlayer = (): void => {
+  cameraRuntime.freeLook = false;
+  cameraRuntime.snap = true;
 };
 
 export const envRuntime = {

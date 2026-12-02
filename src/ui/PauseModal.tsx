@@ -1,5 +1,5 @@
-import { GraduationCap, Home, Play, Save, Settings } from 'lucide-react';
-import { useGameStore } from '../store/useGameStore';
+import { BookOpen, GraduationCap, HardHat, Home, Play, Save, Settings } from 'lucide-react';
+import { hiredWorkers, useGameStore } from '../store/useGameStore';
 import { ModalShell, WoodButton } from './ModalShell';
 
 export const PauseModal = () => {
@@ -11,6 +11,8 @@ export const PauseModal = () => {
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const farmName = useGameStore((s) => s.farm.farmName);
   const day = useGameStore((s) => s.progress.dayCount);
+  const anyHired = useGameStore((s) => hiredWorkers(s.progress).length > 0);
+  const level = useGameStore((s) => s.progress.level);
 
   return (
     <ModalShell
@@ -34,6 +36,20 @@ export const PauseModal = () => {
         </WoodButton>
         <WoodButton onClick={() => openModal('settings')} className="justify-start">
           <Settings size={20} /> Pengaturan
+        </WoodButton>
+        {(anyHired || level >= 5) && (
+          <WoodButton
+            onClick={() => {
+              close('pause');
+              openModal('workers');
+            }}
+            className="justify-start"
+          >
+            <HardHat size={20} /> Kelola Pekerja
+          </WoodButton>
+        )}
+        <WoodButton onClick={() => openModal('howToPlay')} className="justify-start">
+          <BookOpen size={20} /> Panduan Tombol
         </WoodButton>
         <WoodButton onClick={() => restartTutorial()} className="justify-start">
           <GraduationCap size={20} /> Ulangi Tutorial

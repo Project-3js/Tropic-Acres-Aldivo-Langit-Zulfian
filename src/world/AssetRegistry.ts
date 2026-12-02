@@ -1915,6 +1915,10 @@ export const getLabelMaterial = (key: string, w: number, h: number, draw: (ctx: 
   if (ctx) draw(ctx);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  // Label tajam & hemat memori: tanpa mipmap, filter linear (teks tidak buram saat zoom out)
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
   labelCache.set(key, m);
   return m;
@@ -2000,3 +2004,256 @@ export const getFarmGlassGeometry = (): THREE.BufferGeometry => getGateLanternsG
 /** Air sumur & kolam dalam koordinat dunia */
 export const getWellWaterWorldGeometry = (): THREE.BufferGeometry =>
   cached('well_water_world', () => bakeGeometries([{ geo: getWellGeometry().water, matrix: composeMatrix(22, 0, 23) }]));
+
+// ============================================================================
+// v1.6 — Payung warga (1 geometri bersama, warna-warni per sektor) & Distrik Pak Tani
+// ============================================================================
+/** Payung low-poly: kanopi 6 sektor warna-warni + tongkat. Dipakai 1 InstancedMesh (1 draw call). */
+export const getUmbrellaGeometry = (): THREE.BufferGeometry =>
+  cached('umbrella', () => {
+    const canopy = new THREE.ConeGeometry(0.58, 0.3, 6, 1, true).toNonIndexed();
+    canopy.translate(0, 1.92, 0);
+    const pos = canopy.getAttribute('position') as THREE.BufferAttribute;
+    const palette = ['#E63946', '#FFD93D', '#2A9D8F', '#F4A261', '#8338EC', '#4ECDC4'].map((h) => new THREE.Color(h));
+    const col = new Float32Array(pos.count * 3);
+    for (let t = 0; t < pos.count; t += 3) {
+      const cx = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
+      const cz = (pos.getZ(t) + pos.getZ(t + 1) + pos.getZ(t + 2)) / 3;
+      const sec = Math.floor(((Math.atan2(cz, cx) + Math.PI) / (Math.PI * 2)) * 6) % 6;
+      const c = palette[sec];
+      for (let k = 0; k < 3; k++) {
+        col[(t + k) * 3] = c.r;
+        col[(t + k) * 3 + 1] = c.g;
+        col[(t + k) * 3 + 2] = c.b;
+      }
+    }
+    canopy.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    canopy.deleteAttribute('uv');
+    canopy.computeVertexNormals();
+    const stick = mergeParts([P(openCyl(0.022, 0.022, 0.95, 3), '#5C3A1C', [0, 1.42, 0]), P(new THREE.OctahedronGeometry(0.05, 0), '#5C3A1C', [0, 2.1, 0])]);
+    return mergeGeometries([canopy, stick], false) ?? stick;
+  });
+
+/** Bilah kincir angin (berputar lewat ref di useFrame) */
+export const getWindmillBladesGeometry = (): THREE.BufferGeometry =>
+  cached('windmill_blades', () => {
+    const parts: Part[] = [P(cyl(0.16, 0.16, 0.22, 6), '#7C4A21', [0, 0, 0], [Math.PI / 2, 0, 0])];
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      parts.push(P(box(0.08, 1.5, 0.05), '#8D6E4E', [Math.sin(a) * 0.8, Math.cos(a) * 0.8, 0.1], [0, 0, -a]));
+      parts.push(P(box(0.36, 1.2, 0.03), i % 2 ? '#FFF8E7' : '#F2D7A6', [Math.sin(a) * 0.9 + Math.cos(a) * 0.17, Math.cos(a) * 0.9 - Math.sin(a) * 0.17, 0.13], [0, 0, -a]));
+    }
+    return stripHidden(mergeParts(parts), -2);
+  });
+
+/** Balai Tani: rumah kayu besar beratap pelana + teras + papan nama (papan tulisan = atlas terpisah) */
+const getDistrictHallGeometry = (): THREE.BufferGeometry =>
+  cached('district_hall', () => {
+    const wood = '#B07A45';
+    const woodDark = '#8A5A33';
+    const parts: Part[] = [
+      P(box(8, 0.3, 6), '#9C6B3D', [0, 0.15, 0]), // lantai panggung
+      P(box(7.4, 2.4, 5.2), '#E9D2A6', [0, 1.5, -0.2]), // dinding
+      P(box(7.6, 0.25, 5.4), woodDark, [0, 2.75, -0.2]),
+      P(box(1.3, 1.9, 0.08), '#7A4B26', [0, 1.25, 2.44]), // pintu
+      P(box(1.1, 0.8, 0.08), '#9EDBF5', [-2.3, 1.7, 2.44]), // jendela
+      P(box(1.1, 0.8, 0.08), '#9EDBF5', [2.3, 1.7, 2.44]),
+      P(box(1.3, 0.12, 0.12), woodDark, [-2.3, 1.25, 2.47]),
+      P(box(1.3, 0.12, 0.12), woodDark, [2.3, 1.25, 2.47]),
+      P(box(8, 0.15, 1.6), wood, [0, 0.3, 3.4]), // teras
+      P(box(1.8, 0.15, 0.6), woodDark, [0, 0.12, 4.4]), // anak tangga
+    ];
+    // atap pelana: prisma segitiga memanjang sumbu-x, puncak ke atas (lebar 6,4 · tinggi 2,2)
+    const roof = new THREE.CylinderGeometry(1, 1, 8.6, 3, 1, false);
+    roof.rotateZ(Math.PI / 2);
+    roof.rotateX(-Math.PI / 2);
+    roof.scale(1, 1.467, 3.7);
+    parts.push(P(roof, '#C0392B', [0, 3.53, -0.2]));
+    parts.push(P(box(8.7, 0.16, 0.2), '#8E2A20', [0, 5.0, -0.2])); // bubungan
+    parts.push(P(box(4.5, 1.32, 0.1), '#5C3A1C', [0, 3.25, 3.0])); // papan nama (tulisan dari atlas)
+    // tiang teras & atap teras
+    [-3.6, -1.2, 1.2, 3.6].forEach((x) => parts.push(P(box(0.18, 2.2, 0.18), woodDark, [x, 1.4, 4.0])));
+    parts.push(P(box(8.2, 0.14, 2.0), '#A93226', [0, 2.55, 3.3], [0.22, 0, 0]));
+    // tong & karung di teras
+    parts.push(P(cyl(0.3, 0.3, 0.6, 6), '#8D6E4E', [-3.2, 0.68, 3.0]));
+    parts.push(P(ico(0.32, 0), '#D9C49A', [3.1, 0.62, 3.1], undefined, [1, 0.8, 1]));
+    return stripHidden(mergeParts(parts));
+  });
+
+const getHayBaleGeometry = (): THREE.BufferGeometry =>
+  cached('hay', () => mergeParts([P(cyl(0.42, 0.42, 0.9, 6), '#E9C46A', [0, 0.4, 0], [0, 0, Math.PI / 2]), P(box(0.05, 0.86, 0.86), '#C9A44A', [0.3, 0.4, 0])]));
+
+const getWindmillTowerGeometry = (): THREE.BufferGeometry =>
+  cached('windmill_tower', () =>
+    stripHidden(
+      mergeParts([
+        P(cyl(0.55, 0.95, 4.2, 6), '#E6D3B3', [0, 2.1, 0]),
+        P(cone(0.85, 1.1, 6), '#8E3B2F', [0, 4.7, 0]),
+        P(box(0.6, 1.0, 0.08), '#7A4B26', [0, 0.55, 0.92]),
+        P(box(0.45, 0.45, 0.08), '#9EDBF5', [0, 2.6, 0.74]),
+      ]),
+    ),
+  );
+
+const getFencePieceGeometry = (): THREE.BufferGeometry =>
+  cached('district_fence', () =>
+    stripHidden(mergeParts([P(box(0.14, 0.85, 0.14), '#8A5A33', [0, 0.42, 0]), P(box(1.0, 0.09, 0.06), '#B07A45', [0.5, 0.62, 0]), P(box(1.0, 0.09, 0.06), '#B07A45', [0.5, 0.32, 0])])),
+  );
+
+const getBoardGeometry = (): THREE.BufferGeometry =>
+  cached('district_board', () =>
+    stripHidden(mergeParts([P(box(0.14, 1.7, 0.14), '#7A4B26', [-0.9, 0.85, 0]), P(box(0.14, 1.7, 0.14), '#7A4B26', [0.9, 0.85, 0]), P(box(2.1, 1.05, 0.1), '#8A5A33', [0, 1.35, -0.02])])),
+  );
+
+/** Semua properti statis Distrik Pak Tani dipanggang jadi SATU mesh vertex-color (1 draw call) */
+export const getDistrictStaticGeometry = (): THREE.BufferGeometry =>
+  cached('district_static', () => {
+    const items: BakeItem[] = [];
+    items.push({ geo: getDistrictHallGeometry(), matrix: composeMatrix(20, 0, 15.5) });
+    items.push({ geo: getWindmillTowerGeometry(), matrix: composeMatrix(31, 0, 17) });
+    const hay = getHayBaleGeometry();
+    [
+      [27.5, 14.6, 0.2],
+      [28.6, 14.8, -0.15],
+      [28.1, 15.6, 0.4],
+      [28.05, 15.05, 0.1, 0.82],
+    ].forEach(([x, z, r, y = 0]) => items.push({ geo: hay, matrix: composeMatrix(x, y, z, r) }));
+    items.push({ geo: getBoardGeometry(), matrix: composeMatrix(DISTRICT_BOARD_POS.x, 0, DISTRICT_BOARD_POS.z) });
+    // petak kebun percontohan: tanah cokelat (versi farm berwarna putih & diwarnai per-instance) + tanaman matang
+    const soil = cached('district_soil', () =>
+      stripHidden(
+        mergeParts([
+          P(box(0.94, 0.1, 0.94), '#8A5A33', [0, 0.05, 0]),
+          P(ridgeBox(0.86, 0.05, 0.13), '#9C6B3D', [0, 0.115, -0.28]),
+          P(ridgeBox(0.86, 0.05, 0.13), '#9C6B3D', [0, 0.115, 0]),
+          P(ridgeBox(0.86, 0.05, 0.13), '#9C6B3D', [0, 0.115, 0.28]),
+        ]),
+      ),
+    );
+    const demo: CropId[] = ['wortel', 'tomat', 'kubis', 'semangka', 'jeruk', 'buah_naga', 'mangga', 'kelapa', 'apel'];
+    let k = 0;
+    for (let z = 14; z <= 18; z += 2)
+      for (let x = 9; x <= 13; x += 2) {
+        items.push({ geo: soil, matrix: composeMatrix(x + 0.5, 0, z + 0.5) });
+        items.push({ geo: getCropGeometry(demo[k % demo.length], 2), matrix: composeMatrix(x + 0.5, 0.13, z + 0.5, k * 0.9) });
+        k += 1;
+      }
+    // pagar kayu keliling halaman (depan terbuka ke jalan)
+    const fence = getFencePieceGeometry();
+    for (let x = 6; x < 34; x++) items.push({ geo: fence, matrix: composeMatrix(x, 0, 11.6) });
+    for (let z = 12; z < 26; z++) {
+      items.push({ geo: fence, matrix: composeMatrix(5.6, 0, z, -Math.PI / 2) });
+      items.push({ geo: fence, matrix: composeMatrix(34.4, 0, z, -Math.PI / 2) });
+    }
+    // pepohonan di belakang & samping (luar pagar)
+    const treeKinds: ObstacleKind[] = ['tree_a', 'tree_b', 'tree_c'];
+    let n = 0;
+    for (let x = 1; x < 40; x += 2.4)
+      for (let z = 4; z < 11; z += 2.3) {
+        const h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+        if (h > 0.62) continue;
+        items.push({ geo: getLowObstacleGeometry(treeKinds[n % 3], false), matrix: composeMatrix(x + h, 0, z + (h - 0.5), h * 6, 1 + h * 0.4) });
+        n += 1;
+      }
+    for (let z = 12; z < 27; z += 2.6) {
+      [1.5, 3.4, 36.5, 38.4].forEach((x, i) => {
+        const h = Math.abs(Math.sin(x * 3.1 + z * 7.7) * 4375.85) % 1;
+        if (h > 0.7) return;
+        items.push({ geo: getLowObstacleGeometry(treeKinds[(i + Math.floor(z)) % 3], false), matrix: composeMatrix(x, 0, z + h, h * 6, 1 + h * 0.3) });
+      });
+    }
+    // semak & pohon di seberang jalan (z > 30) agar tepi peta tidak kosong
+    for (let x = -10; x < 44; x += 2.2) {
+      const h = Math.abs(Math.sin(x * 9.17) * 1753.3) % 1;
+      if (h > 0.55) continue;
+      items.push({ geo: getLowObstacleGeometry(h < 0.32 ? 'bush' : 'tree_a', false), matrix: composeMatrix(x + h, 0, 31.4 + h * 2.2, h * 6, 0.9 + h * 0.4) });
+    }
+    // lentera di jalur masuk
+    const lamp = getDecorGeometry('lantern').base;
+    [
+      [14.5, 22.5],
+      [25.5, 22.5],
+    ].forEach(([x, z]) => items.push({ geo: lamp, matrix: composeMatrix(x, 0, z) }));
+    return stripHidden(bakeGeometries(items));
+  });
+
+export const getDistrictLampGlassGeometry = (): THREE.BufferGeometry =>
+  cached('district_glass', () => {
+    const g = getDecorGeometry('lantern').extra;
+    if (!g) return new THREE.BufferGeometry();
+    return bakeGeometries(
+      [
+        [14.5, 22.5],
+        [25.5, 22.5],
+      ].map(([x, z]) => ({ geo: g, matrix: composeMatrix(x, 0, z) })),
+    );
+  });
+
+const DISTRICT_BOARD_POS = { x: 23.2, z: 20.4 };
+export const DISTRICT_WINDMILL_HUB = { x: 31, y: 3.9, z: 17.95 };
+
+/** Atlas tulisan distrik: papan "Balai Tani Pak Tani" + "Papan Rekrutmen" = 1 tekstur, 1 draw call */
+let districtAtlas: { geometry: THREE.BufferGeometry; texture: THREE.CanvasTexture } | null = null;
+export const getDistrictSignAtlas = () => {
+  if (districtAtlas) return districtAtlas;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    drawSign(ctx, 0, 0, 512, 192, [{ text: 'Balai Tani Pak Tani', size: 58, color: '#5C3A1C' }], '#F2D7A6');
+    drawSign(
+      ctx,
+      0,
+      192,
+      512,
+      192,
+      [
+        { text: 'Papan Rekrutmen', size: 54, color: '#7C4A21' },
+        { text: 'Pekerja Kebun Permanen', size: 34, color: '#2F7D2B' },
+      ],
+      '#FFF8E7',
+    );
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const hall = new THREE.PlaneGeometry(4.2, 1.1);
+  const hu = hall.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < hu.count; i++) hu.setY(i, 0.5 + hu.getY(i) * 0.5);
+  hall.translate(20, 3.25, 18.56);
+  const board = new THREE.PlaneGeometry(1.95, 0.92);
+  const bu = board.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < bu.count; i++) bu.setY(i, bu.getY(i) * 0.5);
+  board.translate(DISTRICT_BOARD_POS.x, 1.35, DISTRICT_BOARD_POS.z + 0.04);
+  const geometry = mergeGeometries([hall, board], false) ?? hall;
+  districtAtlas = { geometry, texture };
+  return districtAtlas;
+};
+
+/** Pekerja kebun = NPC gabungan + properti peran (1 draw call per pekerja):
+ *  Budi: caping (dari look 'straw') + kantong benih · Siti: gembor biru · Joko: celemek oranye */
+export const getWorkerGeometry = (role: 'planter' | 'waterer' | 'seller', look: NpcLook): THREE.BufferGeometry =>
+  cached(`worker:${role}`, () => {
+    const props: Part[] = [];
+    if (role === 'planter') {
+      props.push(P(sph(0.13, 8, 6), '#C9A66B', [0.27, 0.46, 0.06], undefined, [1, 1.2, 0.8]));
+      props.push(P(box(0.05, 0.02, 0.2), '#7C4A21', [0.22, 0.6, 0.06], [0, 0, 0.6]));
+      props.push(P(cone(0.55, 0.32, 10), '#E9C46A', [0, 1.33, 0])); // caping lebar
+    } else if (role === 'waterer') {
+      props.push(P(cyl(0.11, 0.13, 0.2, 10), '#3FA7E0', [0.3, 0.3, 0.12]));
+      props.push(P(cyl(0.025, 0.03, 0.3, 6), '#2F80ED', [0.3, 0.38, 0.32], [1.0, 0, 0]));
+      props.push(P(new THREE.TorusGeometry(0.08, 0.02, 4, 8, Math.PI), '#1C6FB8', [0.3, 0.42, 0.08], [0, Math.PI / 2, 0]));
+      props.push(P(sph(0.045, 6, 4), '#9ED8F5', [0.3, 0.47, 0.46]));
+    } else {
+      props.push(P(box(0.38, 0.44, 0.04), '#FF7A00', [0, 0.49, 0.215])); // celemek oranye
+      props.push(P(box(0.4, 0.05, 0.03), '#C25E00', [0, 0.64, 0.226]));
+      props.push(P(box(0.05, 0.22, 0.03), '#C25E00', [-0.13, 0.78, 0.18], [0.35, 0, 0]));
+      props.push(P(box(0.05, 0.22, 0.03), '#C25E00', [0.13, 0.78, 0.18], [0.35, 0, 0]));
+      props.push(P(box(0.15, 0.1, 0.02), '#FFE0B2', [0, 0.43, 0.24])); // kantong
+    }
+    return bakeGeometries([
+      { geo: getNpcMergedGeometry(role === 'planter' ? { ...look, hat: 'none' } : look), matrix: new THREE.Matrix4() },
+      { geo: mergeParts(props), matrix: new THREE.Matrix4() },
+    ]);
+  });

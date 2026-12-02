@@ -2,7 +2,9 @@ import { useFrameTask } from '../systems/FrameBus';
 
 import { memo, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { CROPS, OBSTACLES, PAK_TANI_SPOT, cellX, cellZ, trendPrice } from '../data/catalog';
+import { CROPS, OBSTACLES, PAK_TANI_SPOT, QUEUE_BALLOON_BASE_Y, QUEUE_BALLOON_STEP, QUEUE_SLOTS, cellX, cellZ } from '../data/catalog';
+import { cameraRuntime } from '../systems/runtime';
+import { drawCropIcon } from './cropIconCanvas';
 import { selectActiveFarm, useGameStore } from '../store/useGameStore';
 import { npcPose, type NpcPose } from '../systems/NpcPaths';
 import { getActiveObstacles } from '../systems/Wilderness';
@@ -23,58 +25,124 @@ const fitText = (ctx: CanvasRenderingContext2D, text: string, max: number, size:
   }
 };
 
-const balloonMaterial = (crop: CropId, qty: number, price: number | null, ready: boolean, hot: boolean) =>
-  getLabelMaterial(`b:${crop}:${qty}:${price}:${ready}:${hot}`, 340, 120, (ctx) => {
-    const border = ready ? '#2F7D2B' : '#7C4A21';
-    roundRect(ctx, 6, 6, 328, 86, 26);
-    ctx.fillStyle = ready ? '#E9F9DD' : '#FFFFFF';
+/** Lidah api kecil (badge tren) — digambar manual agar seragam di semua perangkat (tanpa emoji) */
+const drawFlameBadge = (ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) => {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#E8572A';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.stroke();
+  const k = r / 30;
+  ctx.save();
+  ctx.translate(cx, cy + 2 * k);
+  ctx.scale(k, k);
+  ctx.beginPath();
+  ctx.moveTo(0, -20);
+  ctx.bezierCurveTo(10, -8, 15, -2, 13, 7);
+  ctx.bezierCurveTo(11, 15, 4, 18, 0, 18);
+  ctx.bezierCurveTo(-4, 18, -11, 15, -13, 7);
+  ctx.bezierCurveTo(-14, 0, -9, -5, -6, -10);
+  ctx.bezierCurveTo(-5, -4, -2, -2, 0, -2);
+  ctx.bezierCurveTo(1, -9, -1, -15, 0, -20);
+  ctx.closePath();
+  ctx.fillStyle = '#FFD93D';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0, 2);
+  ctx.bezierCurveTo(6, 8, 7, 12, 5, 15);
+  ctx.bezierCurveTo(3, 17, -3, 17, -5, 15);
+  ctx.bezierCurveTo(-7, 12, -4, 7, 0, 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.restore();
+};
+
+const BALLOON_W = 512;
+const BALLOON_H = 192;
+const BALLOON_ASPECT = BALLOON_W / BALLOON_H;
+const BALLOON_HEIGHT = 0.8;
+const BALLOON_MIN_PX = 36;
+
+/**
+ * Balon pesanan 512×192 (CanvasTexture tajam, tanpa mipmap) — di-cache per cropId+qty+canFulfill+isTrend.
+ * Latar krem #FFFDF5, bingkai cokelat tebal (hijau #16A34A bila stok cukup), ikon 96×96 di kiri,
+ * nama tebal + "×3" besar di kanan, badge api kecil bila komoditas sedang tren.
+ */
+const balloonMaterial = (crop: CropId, qty: number, canFulfill: boolean, isTrend: boolean) =>
+  getLabelMaterial(`b6:${crop}:${qty}:${canFulfill}:${isTrend}`, BALLOON_W, BALLOON_H, (ctx) => {
+    const border = canFulfill ? '#16A34A' : '#7C4A21';
+    // badan balon + ekor
+    roundRect(ctx, 10, 10, 492, 140, 40);
+    ctx.fillStyle = '#FFFDF5';
     ctx.fill();
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 12;
     ctx.strokeStyle = border;
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(152, 90);
-    ctx.lineTo(170, 116);
-    ctx.lineTo(188, 90);
+    ctx.moveTo(226, 146);
+    ctx.lineTo(256, 186);
+    ctx.lineTo(286, 146);
     ctx.closePath();
     ctx.fillStyle = border;
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(52, 49, 26, 0, Math.PI * 2);
-    ctx.fillStyle = CROPS[crop].color;
+    ctx.moveTo(236, 142);
+    ctx.lineTo(256, 168);
+    ctx.lineTo(276, 142);
+    ctx.closePath();
+    ctx.fillStyle = '#FFFDF5';
     ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#5C3A1C';
-    ctx.stroke();
-    ctx.fillStyle = '#5C3A1C';
-    ctx.textBaseline = 'middle';
+    // ikon 96×96 di atas lingkaran lembut
+    ctx.beginPath();
+    ctx.arc(80, 80, 56, 0, Math.PI * 2);
+    ctx.fillStyle = canFulfill ? '#DCFCE7' : '#F6EEDC';
+    ctx.fill();
+    drawCropIcon(ctx, crop, 32, 32, 96);
+    // teks kanan: nama tebal + jumlah besar
     ctx.textAlign = 'left';
-    fitText(ctx, `${CROPS[crop].name} ×${qty}`, price !== null ? 160 : 250, 32);
-    ctx.fillText(`${CROPS[crop].name} ×${qty}`, 88, 50);
-    if (price !== null) {
-      roundRect(ctx, 252, 26, 72, 46, 12);
-      ctx.fillStyle = hot ? '#E8572A' : '#FFC83D';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#5C3A1C';
+    const name = CROPS[crop].name;
+    fitText(ctx, name, isTrend ? 250 : 320, 50, 900);
+    ctx.fillText(name, 154, 52);
+    ctx.fillStyle = canFulfill ? '#15803D' : '#7C4A21';
+    ctx.font = `900 80px ${FONT}`;
+    ctx.fillText(`×${qty}`, 150, 110);
+    if (canFulfill) {
+      // centang kecil: stok cukup, siap dilayani
+      const qx = 150 + ctx.measureText(`×${qty}`).width + 22;
+      ctx.beginPath();
+      ctx.arc(qx + 20, 110, 22, 0, Math.PI * 2);
+      ctx.fillStyle = '#16A34A';
       ctx.fill();
-      ctx.fillStyle = hot ? '#FFFFFF' : '#5C3A1C';
-      ctx.textAlign = 'center';
-      fitText(ctx, String(price), 64, 28);
-      ctx.fillText(String(price), 288, 50);
+      ctx.beginPath();
+      ctx.moveTo(qx + 9, 110);
+      ctx.lineTo(qx + 17, 119);
+      ctx.lineTo(qx + 32, 101);
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.stroke();
     }
+    if (isTrend) drawFlameBadge(ctx, 452, 54, 30);
   });
 
 const thanksMaterial = () =>
-  getLabelMaterial('thanks', 300, 100, (ctx) => {
-    roundRect(ctx, 6, 6, 288, 70, 24);
-    ctx.fillStyle = '#E9F9DD';
+  getLabelMaterial('thanks6', BALLOON_W, BALLOON_H, (ctx) => {
+    roundRect(ctx, 40, 22, 432, 112, 40);
+    ctx.fillStyle = '#ECFDF3';
     ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#2F7D2B';
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = '#16A34A';
     ctx.stroke();
-    ctx.fillStyle = '#2F7D2B';
+    ctx.fillStyle = '#15803D';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 34px ${FONT}`;
-    ctx.fillText('Terima kasih!', 150, 42);
+    ctx.font = `900 58px ${FONT}`;
+    ctx.fillText('Terima kasih!', 256, 80);
   });
 
 const tagMaterial = (name: string, cost: number, afford: boolean) =>
@@ -108,18 +176,14 @@ const pakTaniMaterial = () =>
   });
 
 const NpcBalloonSprite = memo(({ npc, playMode, register }: { npc: NpcState; playMode: boolean; register: (id: string, s: THREE.Sprite | null) => void }) => {
-  const ready = useGameStore((s) => s.progress.harvest[npc.order.cropId] >= npc.order.qty);
-  const trend = useGameStore((s) => s.progress.marketTrend);
-  const material =
-    npc.phase === 'SERVED'
-      ? thanksMaterial()
-      : balloonMaterial(npc.order.cropId, npc.order.qty, playMode ? trendPrice(npc.order.cropId, trend) * npc.order.qty : null, playMode && ready, playMode && trend.today.includes(npc.order.cropId));
-  const aspect = npc.phase === 'SERVED' ? 3 : 340 / 120;
+  const canFulfill = useGameStore((s) => playMode && s.progress.harvest[npc.order.cropId] >= npc.order.qty);
+  const isTrend = useGameStore((s) => playMode && s.progress.marketTrend.today.includes(npc.order.cropId));
+  const material = npc.phase === 'SERVED' ? thanksMaterial() : balloonMaterial(npc.order.cropId, npc.order.qty, canFulfill, isTrend);
   return (
     <sprite
       ref={(s) => register(npc.id, s)}
       material={material}
-      scale={[0.62 * aspect, 0.62, 1]}
+      scale={[BALLOON_HEIGHT * BALLOON_ASPECT, BALLOON_HEIGHT, 1]}
       center={CENTER_BOTTOM}
       renderOrder={20}
       raycast={NO_RAYCAST}
@@ -148,15 +212,39 @@ export const FarmSpriteLabels = memo(() => {
     },
     [],
   );
-  useFrameTask(() => {
+  const lift = useRef(new Map<string, number>());
+  useFrameTask((state, rawDt) => {
     if (sprites.current.size === 0) return;
     const now = Date.now();
-    for (const n of npcsRef.current) {
+    const k = 1 - Math.exp(-Math.min(rawDt, 0.05) * 8);
+    // Balon tetap terbaca saat kamera menjauh: tinggi minimal ±34 px di layar
+    const h = Math.max(BALLOON_HEIGHT, BALLOON_MIN_PX / Math.max(1, (state.camera as THREE.OrthographicCamera).zoom));
+    // jarak naik per peringkat cukup agar balon setinggi h tak bertumpuk (antrean tampil diagonal ±0,83 unit)
+    const step = Math.max(QUEUE_BALLOON_STEP, (h + 0.1 - 0.83) / 0.788);
+    // urutan "kedalaman layar" sesuai sudut kamera: yang lebih jauh di layar dinaikkan bertahap → tak saling tutup
+    const fx = -Math.sin(cameraRuntime.azimuth);
+    const fz = -Math.cos(cameraRuntime.azimuth);
+    const list = npcsRef.current;
+    for (const n of list) {
       const sp = sprites.current.get(n.id);
       if (!sp) continue;
       npcPose(n, now, pose);
-      sp.position.set(pose.x, 1.92 + pose.jump, pose.z);
+      const depth = QUEUE_SLOTS[n.slot].x * fx + QUEUE_SLOTS[n.slot].z * fz;
+      // rank = jumlah balon lain yang lebih dekat ke kamera (tampil lebih rendah di layar)
+      let rank = 0;
+      for (const o of list) {
+        if (o === n || !sprites.current.has(o.id)) continue;
+        const s = QUEUE_SLOTS[o.slot];
+        if (s.x * fx + s.z * fz < depth - 0.3) rank += 1;
+      }
+      const target = QUEUE_BALLOON_BASE_Y + rank * step;
+      if (sp.scale.y !== h) sp.scale.set(h * BALLOON_ASPECT, h, 1);
+      const cur = lift.current.get(n.id) ?? target;
+      const next = cur + (target - cur) * k;
+      lift.current.set(n.id, next);
+      sp.position.set(pose.x, next + pose.jump, pose.z);
     }
+    if (lift.current.size > 12) for (const id of lift.current.keys()) if (!sprites.current.has(id)) lift.current.delete(id);
   }, 30);
   const kind = priceCell !== null ? getActiveObstacles(wilderness).get(priceCell) : undefined;
   return (

@@ -15,7 +15,17 @@ import {
   upgradeValue,
 } from '../data/catalog';
 import { clearInteriorObstacles } from '../systems/Wilderness';
+import { WEATHER_ORDER } from '../systems/Weather';
 import type {
+  DailyQuest,
+  GameFlags,
+  MailItem,
+  QuestBoard,
+  QuestKind,
+  WeatherState,
+  WeatherType,
+  WorkerRole,
+  WorkerState,
   CommunityFarmSummary,
   CropCounter,
   CropId,
@@ -163,7 +173,15 @@ export const sanitizeFarm = (raw: unknown): FarmData => {
 };
 
 const TUTORIAL_STEPS: TutorialStep[] = [
+  'TOUR_INFO',
+  'TOUR_RESOURCES',
+  'TOUR_MAIL_QUEST',
+  'TOUR_RESEARCH',
+  'TOUR_MODES',
+  'TOUR_CAMERA',
+  'TOUR_CONTROLS',
   'MOVE',
+  'OPEN_MAIL_QUEST',
   'MARKET_RESEARCH',
   'GO_TO_MOTORBIKE',
   'BUY_SEED_IN_TOWN',
@@ -196,6 +214,74 @@ const sanitizeTrend = (raw: unknown, level: number): MarketTrend => {
     today: today.length > 0 ? today : generateTrends(level),
     tomorrow: tomorrow.length > 0 ? tomorrow : generateTrends(level),
   };
+};
+
+// ---------------------------------------------------------------------------
+// v1.6 — cuaca, surat, quest, pekerja (save lama: field belum ada → nilai aman)
+// ---------------------------------------------------------------------------
+const isWeather = (v: unknown): v is WeatherType => typeof v === 'string' && (WEATHER_ORDER as string[]).includes(v);
+const QUEST_KINDS: QuestKind[] = ['plant', 'water', 'harvest', 'serve', 'earn', 'clear'];
+
+const sanitizeWeather = (raw: unknown, day: number): WeatherState => {
+  const r = isObj(raw) ? raw : {};
+  if (!isWeather(r.current)) return { current: 'cerah', day: -1, changeAt: -1, next: null, lastHeavyDay: -99 }; // -1 → diundi ulang saat dimuat
+  return {
+    current: r.current,
+    day: Math.floor(num(r.day, day)),
+    changeAt: Math.floor(num(r.changeAt, -1)),
+    next: isWeather(r.next) ? r.next : null,
+    lastHeavyDay: Math.floor(num(r.lastHeavyDay, -99)),
+  };
+};
+
+const sanitizeMail = (raw: unknown): MailItem[] =>
+  Array.isArray(raw)
+    ? raw
+        .filter(isObj)
+        .map((m) => ({
+          id: str(m.id, `mail_${Math.random().toString(36).slice(2)}`, 60),
+          kind: (m.kind === 'invite' || m.kind === 'info' ? m.kind : 'daily') as MailItem['kind'],
+          title: str(m.title, 'Surat dari Pak Tani', 80),
+          body: str(m.body, '', 1200),
+          day: Math.max(1, Math.floor(num(m.day, 1))),
+          read: Boolean(m.read),
+          createdAt: num(m.createdAt, Date.now()),
+        }))
+        .slice(0, 20)
+    : [];
+
+const sanitizeQuests = (raw: unknown): QuestBoard | null => {
+  if (!isObj(raw) || !Array.isArray(raw.list)) return null;
+  const list: DailyQuest[] = raw.list
+    .filter(isObj)
+    .filter((q) => typeof q.kind === 'string' && (QUEST_KINDS as string[]).includes(q.kind))
+    .map((q) => {
+      const target = Math.max(1, Math.floor(num(q.target, 1)));
+      return {
+        id: str(q.id, `q_${Math.random().toString(36).slice(2)}`, 60),
+        kind: q.kind as QuestKind,
+        cropId: isCropId(q.cropId) ? q.cropId : null,
+        target,
+        progress: Math.max(0, Math.min(target, Math.floor(num(q.progress, 0)))),
+        rewardCoins: Math.max(0, Math.floor(num(q.rewardCoins, 30))),
+        rewardExp: Math.max(0, Math.floor(num(q.rewardExp, 10))),
+        claimed: Boolean(q.claimed),
+      };
+    })
+    .slice(0, 3);
+  if (list.length === 0) return null;
+  return { day: Math.floor(num(raw.day, 0)), accepted: Boolean(raw.accepted), list, bonusClaimed: Boolean(raw.bonusClaimed) };
+};
+
+const sanitizeWorkers = (raw: unknown): Record<WorkerRole, WorkerState> => {
+  const r = isObj(raw) ? raw : {};
+  const one = (v: unknown): WorkerState => (isObj(v) ? { hired: Boolean(v.hired), active: v.active !== false } : { hired: false, active: true });
+  return { planter: one(r.planter), waterer: one(r.waterer), seller: one(r.seller) };
+};
+
+const sanitizeFlags = (raw: unknown): GameFlags => {
+  const r = isObj(raw) ? raw : {};
+  return { inviteSent: Boolean(r.inviteSent), workerTutorialDone: Boolean(r.workerTutorialDone), districtVisited: Boolean(r.districtVisited) };
 };
 
 const sanitizeProgress = (raw: unknown): PlayerProgress => {
@@ -243,6 +329,13 @@ const sanitizeProgress = (raw: unknown): PlayerProgress => {
       exp: Math.max(0, num(todayRaw.exp, 0)),
       sales,
     },
+    weather: sanitizeWeather(r.weather, dayCount),
+    mail: sanitizeMail(r.mail),
+    quests: sanitizeQuests(r.quests),
+    workers: sanitizeWorkers(r.workers),
+    workerSeedPref: isCropId(r.workerSeedPref) ? r.workerSeedPref : 'auto',
+    // Save lama Lv. 5+: inviteSent=false → surat undangan dikirim otomatis saat dimuat
+    flags: sanitizeFlags(r.flags),
   };
 };
 

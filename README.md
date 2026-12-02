@@ -271,3 +271,65 @@ Hasil uji langsung di HP Android landscape (tinggi layar ±360–430px):
   - `resetInteractionState()` dipanggil saat naik/turun motor, buka/tutup modal besar, ganti mode, tidur, dan rekap.
   - Saat ditekan, kunci aksi divalidasi ulang. Label basi tidak pernah dieksekusi.
   - Tahan-siram batal seketika bila jari lepas/keluar, pointer hilang, layar terganggu (blur/latar belakang), atau pemain menjauh dari petak.
+
+## Versi 1.6 — Ikon & Balon Pesanan, Surat + Tugas Harian, Bersihkan Lahan, Cuaca, Distrik Pak Tani & Pekerja
+
+### Ikon komoditas & balon pelanggan
+- **Satu sumber ikon**: `src/data/cropIcons.tsx` (SVG) + `src/world/cropIconCanvas.ts` (Canvas 2D, path yang sama persis) untuk 9 komoditas. Semua panel (Toko Benih, Pilih Benih, Riset Pasar, Keranjang, Naik Level, Rekap, Tugas Harian, Kelola Pekerja) memakai `<CropIcon>`; tidak ada lagi lingkaran warna polos.
+- **Balon 3D** 512×192 (`CanvasTexture`, `LinearFilter`, tanpa mipmap), di-cache per `cropId:qty:canFulfill:isTrend`: latar `#FFFDF5`, bingkai cokelat / hijau `#16A34A` bila stok cukup, ikon 96×96, nama tebal + “×3” besar, lencana api bila tren.
+- Slot antrean lebih lebar (21,6 · 23,5 · 25,4). Stagger tinggi balon dihitung **per sudut kamera** (antrean tampil diagonal di kamera isometrik) dan tinggi minimal ±36 px di layar → tak pernah bertumpuk.
+
+### Surat & 3 tugas harian
+- Tombol vertikal kiri di bawah papan nama: ✉ Kotak Surat (badge merah berdenyut) · 📋 Papan Tugas (badge jumlah hadiah) · ⛑ Kelola Pekerja (setelah merekrut). Bar atas tetap 1 baris.
+- Tiap pagi (permainan baru, bangun tidur, pergantian 06:00) tiba surat “Tugas Kebun Hari ke-N” berisi 3 tugas sesuai level & komoditas terbuka (Tanam, Siram, Panen, Layani, Kumpulkan Koin, Bersihkan rintangan). Membaca surat / “Terima 3 Tugas Hari Ini” = menerima tugas. Bonus ketiganya: +100 Koin & +30 EXP.
+
+### Bersihkan Lahan massal
+- Ketuk rintangan di dalam pagar atau tombol “Bersihkan Lahan” → panel 5 paket real-time: 1 objek (harga normal), area 3×3 (−15%), 1 baris (−25%), 2 baris (−30%), semua di dalam pagar (−35%). Eksekusi dalam **1 batch** `set` (koin, wilderness, GridOccupancy, InstancedMesh, tugas) + SFX, partikel, EXP.
+
+### Cuaca dinamis
+- `cerah 42% · mendung 22% · gerimis 16% · hujan 12% · hujan deras 8%`; hujan deras tak pernah di Hari ke-1, tak pernah berturut-turut. Maksimal 1 perubahan alami di tengah hari.
+- Hujan menyiram otomatis **seluruh** tanaman (termasuk yang baru ditanam). Gerimis/hujan: warga, pelanggan & pekerja berpayung (1 `InstancedMesh` bersama). Hujan deras: antrean pulang, yang masih berjalan berbalik, tak ada pelanggan baru; toast “⛈️ Hujan deras! …”.
+- Langit/kabut/matahari diredupkan lewat ref, kilat lembut + guntur sintetis; `WeatherEffects3D` = 1 `InstancedMesh` (80/180/320 tetes) yang hanya menulis translasi; suara hujan sintetis mengikuti volume & bisu.
+
+### Distrik Pertanian Pak Tani & pekerja permanen
+- Terbuka di Lv. 5 (surat undangan + toast; save lama Lv. 5+ otomatis menerimanya saat dimuat). “Naik Motor” di kebun → pilih **Distrik Pasar Kota** atau **Distrik Pertanian Pak Tani**. Canvas tidak pernah di-unmount; distrik = grup baru di ruang dunia yang sama (lantai 1 tekstur + 1 mesh panggang + 1 atlas papan + kincir via ref).
+- Mini-tutorial kunjungan pertama: sambutan → panah 3D di atas Pak Tani + panah kompas + panah UI di tombol “Bicara dengan Pak Tani” → panah UI menjelaskan Penanam/Penyiram/Penjual → menunjuk Rekrut (atau Tutup bila koin kurang).
+- Pekerja (sekali bayar): **Budi** (Penanam, 600) · **Siti** (Penyiram, 550) · **Joko** (Penjual, 700). Otak pekerja berjalan di interval 250 ms (`WorkerBrain.ts`), gerak visual lewat ref (`FarmWorkers.tsx`) — tanpa setState di `useFrame`. Joko tetap menjaga kios saat pemain pergi.
+
+### Performa (diukur, SwiftShader 1100×620, kualitas Sedang)
+| Peta | Draw call | Segitiga |
+|---|---|---|
+| Main Menu | 41 | 26,9k |
+| Kebun Lv5 + 3 pelanggan | 47 | 20,9k |
+| Kebun + 3 pekerja + hujan + payung + balon | 55–56 | 27,3k |
+| Kebun hujan deras | 54 | 27,7k |
+| Pasar Kota (hujan) | 20 | 15,1k |
+| Distrik Pak Tani (gerimis) | 22 | 12,0k |
+Semua ≤ 65 draw call.
+
+## Versi 1.7 — Motor Santai, Kamera Terkunci + Geser Layar, Tutorial Lengkap, UI Jelas, Perbaikan Pekerja
+
+### Motor "slow and steady"
+- Kurva laju baru di `Travel.ts`: **berangkat ease-in** (mulai pelan lalu melaju stabil ±1,7 dtk sebelum layar transisi) dan **tiba ease-out** (meluncur lalu melambat halus sampai berhenti di parkiran, baru turun). Laju maksimum ±10 unit/dtk (sebelumnya ±30). Jalur dipendekkan ke bagian jalan yang terlihat; arah tetap (berangkat ke kiri, pulang masuk dari kiri) dan teks loading sesuai tujuan.
+
+### Kamera isometrik terkunci + drag-to-pan
+- Sudut kamera terkunci 45° saat bermain (diorama Main Menu tetap berputar pelan). Tombol putar ↺ ↻ dan pintasan Q/E dihapus.
+- Geser 1 jari / klik-tahan-geser di semua mode (Main, Dekor, Kunjungi, Kota, Distrik): > 8 px = pan kamera 1:1 (proyeksi vektor right/forward, dibatasi tepi peta), < 8 px = ketuk biasa. Sentuhan di joystick/HUD tidak menggeser kamera. Cubit 2 jari & scroll = zoom.
+- Free-look: kamera diam di area yang dilihat sampai karakter bergerak lagi (joystick/WASD/ketuk-jalan), lalu meluncur kembali. Tombol kanan atas kini **+ / − / 🎯 Fokus** (tombol C di komputer).
+
+### Tutorial lengkap (18 langkah)
+- **Tur tombol HUD** (7 langkah, tombol "Lanjut"): info kebun/level/jam/cuaca → sumber daya → Surat & Tugas → Riset → Main/Dekor/Kunjungi → kamera, Jeda & layar penuh → joystick, Benih & tombol Aksi. Semua tombol terkait disorot cincin cahaya + label panah; kartu penjelasan di tengah layar sehingga tak pernah menutupi tombol yang disorot.
+- **Praktik**: MOVE → OPEN_MAIL_QUEST → MARKET_RESEARCH → GO_TO_MOTORBIKE → BUY_SEED_IN_TOWN → RETURN_HOME_MOTORBIKE → INTERACTIVE_PLANT → INTERACTIVE_WATER → HARVEST_AND_SELL → SLEEP_NEXT_DAY → FINISH_GUIDE (Bersihkan Lahan Massal, Perluas Lahan, Upgrade, Rekrut Pekerja Lv. 5 + hadiah). Nomor "Langkah X/18", "Lewati Tutorial" selalu ada, "Ulangi Tutorial" di menu Jeda & Cara Bermain.
+
+### UI & UX
+- Label mikro 9 px: Surat, Tugas, Pekerja, Riset, Fokus. Badge: merah (surat baru), hijau (hadiah tugas), oranye (tren Riset baru).
+- Tombol Aksi: netral "Dekati Objek"; dekat objek = label + petunjuk mikro (Tanam·Geser, Siram·Tahan, Motor·Pergi, Kios·Buka / Layani, …).
+- Pill bisa diketuk: Keranjang (panen & benih + ikon), Lv/EXP (progres, yang terbuka di level berikutnya, stat upgrade), Jam/Cuaca (tooltip 1 baris efek cuaca).
+- "Cara Bermain & Tombol" berisi glosarium ikon + 1 kalimat untuk semua elemen HUD; tombol "Panduan Tombol" di menu Jeda.
+
+### Perbaikan pekerja (gerimis / ganti hari / pindah peta)
+- Berhenti & berteduh **hanya saat `hujan_deras`**. Gerimis/hujan: Budi tetap menanam (berpayung), Joko tetap menjaga kios (di bawah tenda) & membuka kios tiap pagi 06:00 bila ada stok, Siti berpatroli santai di dekat sumur lalu otomatis menyiram lagi saat cerah/mendung.
+- Semua jeda pekerja kini akumulator detik berbasis delta frame (`workerRuntime.tick(dt)`), bukan timestamp jam dinding. Target sementara di-reset saat hari berganti, cuaca berubah, atau pemain pulang ke kebun. Status real-time berikon di Kelola Pekerja (🌱 / 💧 / 🛒 / ☔ / ⛈️ / 🌙 / ⏸️).
+
+### Performa (diukur, kualitas Sedang)
+Main Menu ±40–43 · Kebun 40–55 · Kota 20–22 · Distrik 21–22 draw call (target ≤ 65). Tanpa `backdrop-blur`, tanpa `<Html>` drei, tanpa `setState` di `useFrame`.

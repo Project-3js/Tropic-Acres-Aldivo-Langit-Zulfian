@@ -49,6 +49,10 @@ class SoundEngineImpl {
   private melodyIdx = 3;
   private bgmWanted = false;
   private volumes = { bgm: 0.6, sfx: 0.8, muted: false };
+  // suara hujan: derau terfilter berulang → mengikuti volume SFX & Mute lewat sfxGain/master
+  private rainSrc: AudioBufferSourceNode | null = null;
+  private rainGain: GainNode | null = null;
+  private rainLevel = 0;
 
   /** Wajib dipanggil dari gesture pengguna (iOS Safari / Chrome Android) */
   unlock(): void {
@@ -73,6 +77,7 @@ class SoundEngineImpl {
         this.applyVolumes();
       }
       if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.rainLevel > 0 && !this.rainSrc) this.setRain(this.rainLevel);
       if (this.bgmWanted && this.schedulerId === null) this.startScheduler();
     } catch {
       // Audio tidak tersedia — game tetap berjalan tanpa suara
@@ -90,6 +95,57 @@ class SoundEngineImpl {
     this.master.gain.setTargetAtTime(this.volumes.muted ? 0 : 1, t, 0.05);
     this.bgmGain.gain.setTargetAtTime(this.volumes.bgm * 0.32, t, 0.1);
     this.sfxGain.gain.setTargetAtTime(this.volumes.sfx * 0.7, t, 0.03);
+  }
+
+  /** Hujan lembut 0..1 (0 = berhenti). Gerimis ±0,35 · hujan ±0,65 · hujan deras 1 */
+  setRain(level: number): void {
+    this.rainLevel = Math.max(0, Math.min(1, level));
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxGain || !this.noiseBuffer) return;
+    if (!this.rainSrc && this.rainLevel > 0) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      src.loop = true;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 500;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 5200;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(hp);
+      hp.connect(lp);
+      lp.connect(g);
+      g.connect(this.sfxGain);
+      src.start();
+      this.rainSrc = src;
+      this.rainGain = g;
+    }
+    if (this.rainGain) this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.16, ctx.currentTime, 0.8);
+  }
+
+  /** Gemuruh guntur lembut di kejauhan (menyertai kilat saat hujan deras) */
+  thunder(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxGain || !this.noiseBuffer || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.35;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.playbackRate.value = 0.5;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(260, t);
+    lp.frequency.exponentialRampToValueAtTime(90, t + 2.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.32, t + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(t);
+    src.stop(t + 2.5);
   }
 
   startBgm(): void {

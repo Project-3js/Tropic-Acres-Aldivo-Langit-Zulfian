@@ -15,6 +15,8 @@ import {
   TABLE_CELL,
   TOWN_BLOCKED_CELLS,
   TOWN_WALK,
+  DISTRICT_BLOCKED_RECTS,
+  DISTRICT_WALK,
   WELL_RECT,
   cellIndex,
   inMap,
@@ -109,7 +111,7 @@ export class GridOccupancy {
   readonly data = new Uint8Array(GRID_SIZE * GRID_SIZE);
   bounds: FenceBounds = FENCE_LEVELS[1].bounds;
   version = 0;
-  mode: 'farm' | 'town' = 'farm';
+  mode: 'farm' | 'town' | 'district' = 'farm';
 
   private readonly gScore = new Float32Array(GRID_SIZE * GRID_SIZE);
   private readonly cameFrom = new Int32Array(GRID_SIZE * GRID_SIZE);
@@ -201,6 +203,19 @@ export class GridOccupancy {
     this.version += 1;
   }
 
+  /** Distrik Pertanian Pak Tani: halaman balai, tanpa dinding rumah */
+  rebuildDistrict(): void {
+    const d = this.data;
+    d.fill(CELL_BLOCKED);
+    this.mode = 'district';
+    for (let z = DISTRICT_WALK.minZ; z <= DISTRICT_WALK.maxZ; z++)
+      for (let x = DISTRICT_WALK.minX; x <= DISTRICT_WALK.maxX; x++) d[cellIndex(x, z)] = CELL_WALKABLE;
+    DISTRICT_BLOCKED_RECTS.forEach((r) => {
+      for (let z = r.minZ; z <= r.maxZ; z++) for (let x = r.minX; x <= r.maxX; x++) d[cellIndex(x, z)] = CELL_BLOCKED;
+    });
+    this.version += 1;
+  }
+
   get(x: number, z: number): number {
     if (!inMap(x, z)) return CELL_BLOCKED;
     return this.data[cellIndex(x, z)];
@@ -212,7 +227,7 @@ export class GridOccupancy {
 
   /** Dinding rumah sebagai sisi sel yang diblokir (kecuali bukaan pintu) */
   isEdgeBlocked(ax: number, az: number, bx: number, bz: number): boolean {
-    if (this.mode === 'town') return false;
+    if (this.mode !== 'farm') return false;
     const ia = rectContains(HOUSE_RECT, ax, az);
     const ib = rectContains(HOUSE_RECT, bx, bz);
     if (ia === ib) return false;

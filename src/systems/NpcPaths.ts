@@ -22,6 +22,12 @@ export const arrivalPoints = (npc: NpcState): Pt[] => {
 };
 
 export const leavePoints = (npc: NpcState): Pt[] => {
+  // berbalik di tengah jalan (belum sampai antrean)
+  if (npc.turnX !== undefined)
+    return [
+      [npc.turnX, NPC_LANE_Z],
+      [npc.exitX, NPC_LANE_Z],
+    ];
   const slot = QUEUE_SLOTS[npc.slot];
   return [
     [slot.x, slot.z],

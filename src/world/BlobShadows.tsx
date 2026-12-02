@@ -2,7 +2,11 @@ import { useFrameTask } from '../systems/FrameBus';
 
 import { useRef } from 'react';
 import * as THREE from 'three';
-import { FARM_MOTOR, FARM_MOTOR_HEADING, PAK_TANI_SPOT, TOWN_MOTOR } from '../data/catalog';
+import { DISTRICT_CANDIDATE_SPOTS, DISTRICT_MOTOR, DISTRICT_PAKTANI, FARM_MOTOR, FARM_MOTOR_HEADING, PAK_TANI_SPOT, TOWN_MOTOR } from '../data/catalog';
+import { WORKER_ORDER } from '../data/workers';
+import { weatherRuntime } from '../systems/Weather';
+import { workerRuntime } from '../systems/WorkerRuntime';
+import type { GameLocation } from '../types/game';
 import { useGameStore } from '../store/useGameStore';
 import { objectMapOf } from '../systems/FarmIndex';
 import { npcPose, type NpcPose } from '../systems/NpcPaths';
@@ -28,7 +32,7 @@ const put = (x: number, y: number, z: number, sx: number, sz: number, ry = 0) =>
   tmp.updateMatrix();
   mesh.setMatrixAt(blobN++, tmp.matrix);
 };
-const motor = (scene: 'farm' | 'town', px: number, pz: number, heading: number) => {
+const motor = (scene: GameLocation, px: number, pz: number, heading: number) => {
   if (travelRuntime.active && travelRuntime.scene === scene) {
     travelPose(performance.now(), ride);
     put(ride.x, 0.05, ride.z, 0.8, 1.6, ride.heading);
@@ -42,12 +46,14 @@ export const BlobShadows = () => {
     if (!mesh) return;
     const st = useGameStore.getState();
     const town = st.screen === 'PLAYING' && st.location === 'town';
+    const district = st.screen === 'PLAYING' && st.location === 'district';
+    const away = town || district;
     blobMesh = mesh;
     blobN = 0;
-    if (!travelRuntime.active && !(st.sleeping && !town)) {
+    if (!travelRuntime.active && !(st.sleeping && !away)) {
       const p = playerRuntime.pos;
       let y = 0.05;
-      if (!town) {
+      if (!away) {
         if (playerRuntime.insideHouse) y = 0.14;
         else {
           const farm = st.mode === 'visit' && st.visitFarm ? st.visitFarm : st.farm;
@@ -56,7 +62,14 @@ export const BlobShadows = () => {
       }
       put(p.x, y, p.z, 0.9, 0.9);
     }
-    if (!town) {
+    if (district) {
+      motor('district', DISTRICT_MOTOR.x, DISTRICT_MOTOR.z, Math.PI);
+      put(DISTRICT_PAKTANI.x, 0.04, DISTRICT_PAKTANI.z, 0.85, 0.85);
+      for (let i = 0; i < WORKER_ORDER.length; i++) {
+        if (st.progress.workers[WORKER_ORDER[i]].hired) continue;
+        put(DISTRICT_CANDIDATE_SPOTS[i].x, 0.04, DISTRICT_CANDIDATE_SPOTS[i].z, 0.72, 0.72);
+      }
+    } else if (!town) {
       put(17, 0.03, 24.2, 5.6, 5.4);
       put(23.5, 0.05, 35.1, 3.6, 2.6);
       motor('farm', FARM_MOTOR.x, FARM_MOTOR.z, FARM_MOTOR_HEADING);
@@ -67,9 +80,16 @@ export const BlobShadows = () => {
         put(pose.x, 0.05, pose.z, 0.75 * pose.appear, 0.75 * pose.appear);
       }
       if (st.screen === 'PLAYING' && st.mode === 'play' && st.tutorial.active) put(PAK_TANI_SPOT.x, 0.05, PAK_TANI_SPOT.z, 0.85, 0.85);
+      if (st.screen === 'PLAYING' && st.mode !== 'visit' && !st.sleeping) {
+        for (let i = 0; i < WORKER_ORDER.length; i++) {
+          if (!st.progress.workers[WORKER_ORDER[i]].hired) continue;
+          const w = workerRuntime[WORKER_ORDER[i]];
+          put(w.x, 0.05, w.z, 0.72, 0.72);
+        }
+      }
     } else {
       motor('town', TOWN_MOTOR.x, TOWN_MOTOR.z, Math.PI);
-      for (let i = 0; i < townWalkers.length; i++) put(townWalkers[i].x, 0.04, townWalkers[i].z, 0.75, 0.75);
+      if (!weatherRuntime.heavy) for (let i = 0; i < townWalkers.length; i++) put(townWalkers[i].x, 0.04, townWalkers[i].z, 0.75, 0.75);
     }
     mesh.count = blobN;
     mesh.instanceMatrix.needsUpdate = true;

@@ -5,6 +5,7 @@ import type * as THREE from 'three';
 import { useGameStore } from '../store/useGameStore';
 import { npcPose, type NpcPose } from '../systems/NpcPaths';
 import { NO_RAYCAST, getNpcMergedGeometry, vertexMaterial } from './AssetRegistry';
+import { pushUmbrella } from './Umbrellas';
 
 // Pelanggan kios: 1 mesh gabungan per NPC (1 draw call) + SATU useFrame untuk semua.
 // Animasi: jalan bergoyang (waddle), lompat senang saat dilayani.
@@ -20,6 +21,7 @@ export const MarketNPCs = memo(() => {
     const dt = Math.min(rawDt, 0.05);
     const now = Date.now();
     const t = state.clock.elapsedTime;
+    const onFarm = useGameStore.getState().location === 'farm';
     for (const n of npcsRef.current) {
       const m = meshes.current.get(n.id);
       if (!m) continue;
@@ -38,6 +40,7 @@ export const MarketNPCs = memo(() => {
       m.position.set(pose.x, pose.jump + (pose.moving ? Math.abs(sw) * 0.05 : Math.sin(t * 2 + ph) * 0.01), pose.z);
       m.rotation.set(0, f, sw * 0.09);
       m.scale.setScalar(0.92 * Math.max(0.01, pose.appear));
+      if (onFarm && pose.appear > 0.35) pushUmbrella(pose.x, m.position.y, pose.z, f, 0.92 * pose.appear, sw);
     }
   }, 5);
   return (

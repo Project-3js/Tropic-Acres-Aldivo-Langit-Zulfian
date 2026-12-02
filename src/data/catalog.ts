@@ -267,11 +267,19 @@ export const STARTER_SOIL_CELLS: Array<[number, number]> = [
 ];
 
 export const ROAD = { minZ: 35, maxZ: 38 };
+/** Slot antrean dibuat lebih lega (±1,9 unit) agar balon pesanan tidak saling menumpuk */
 export const QUEUE_SLOTS: Array<{ x: number; z: number }> = [
-  { x: 22.5, z: 36.6 },
+  { x: 21.6, z: 36.6 },
   { x: 23.5, z: 36.6 },
-  { x: 24.5, z: 36.6 },
+  { x: 25.4, z: 36.6 },
 ];
+/**
+ * Tinggi balon pesanan: stagger per slot. Karena antrean tampil DIAGONAL di kamera isometrik,
+ * stagger dihitung per sudut kamera (balon yang lebih "belakang" di layar dinaikkan bertahap)
+ * sehingga tiga balon besar tidak pernah saling menutupi di keempat sudut putar kamera.
+ */
+export const QUEUE_BALLOON_BASE_Y = 2.0;
+export const QUEUE_BALLOON_STEP = 0.24;
 export const NPC_LANE_Z = 37.7;
 export const NPC_SPAWN_XS = [4, 36];
 
@@ -360,10 +368,12 @@ export type TravelPath = Array<[number, number]>;
  *  Kota → kebun : keluar parkiran kota, kembali ke ujung kiri (-X) — arah asal.
  *  Tiba di kebun: masuk dari ujung KIRI jalan (-X), menghadap +X, berhenti di parkiran samping gerbang.
  */
+// Jalur motor dipendekkan ke bagian jalan yang terlihat kamera: motor melaju santai (±8–10 unit/dtk),
+// layar transisi menutup sisanya.
 export const FARM_DEPART_PATH: TravelPath = [
   [16, 34.5],
   [15.4, 37.4],
-  [-9, 37.4],
+  [1, 37.4],
 ];
 export const TOWN_ARRIVE_PATH: TravelPath = [
   [-6, 25.4],
@@ -373,15 +383,68 @@ export const TOWN_ARRIVE_PATH: TravelPath = [
 export const TOWN_DEPART_PATH: TravelPath = [
   [5.5, 22.3],
   [4.9, 25.4],
-  [-8, 25.4],
+  [-6, 25.4],
 ];
 export const FARM_ARRIVE_PATH: TravelPath = [
-  [-9, 37.4],
+  [1, 37.4],
   [15.4, 37.4],
   [16, 34.5],
 ];
 /** Arah motor terparkir di kebun = arah segmen terakhir jalur tiba (tanpa lompatan saat berhenti) */
 export const FARM_MOTOR_HEADING = Math.atan2(16 - 15.4, 34.5 - 37.4);
+
+// ============================================================================
+// Distrik Pertanian Pak Tani (terbuka di Lv. 5) — dipasang di ruang dunia yang sama
+// dengan kebun/kota; hanya visibilitas grupnya yang ditukar (Canvas tidak di-unmount).
+// Sama seperti Pasar Kota, distrik ini ada di sebelah KIRI kebun: tiba dari ujung kiri jalan.
+// ============================================================================
+export const DISTRICT_MOTOR = { x: 8.5, z: 25.6 };
+export const DISTRICT_DISMOUNT = { x: 9.9, z: 25.8 };
+export const DISTRICT_PAKTANI = { x: 20, z: 20.6 };
+export const DISTRICT_BOARD = { x: 23.2, z: 20.4 };
+export const DISTRICT_CANDIDATE_SPOTS: Array<{ x: number; z: number }> = [
+  { x: 24.6, z: 21.2 },
+  { x: 25.7, z: 20.8 },
+  { x: 26.8, z: 21.2 },
+];
+export const DISTRICT_HALL: CellRect = { minX: 16, maxX: 23, minZ: 12, maxZ: 19 };
+export const DISTRICT_WALK: CellRect = { minX: 6, maxX: 33, minZ: 12, maxZ: 29 };
+export const DISTRICT_BLOCKED_RECTS: CellRect[] = [
+  DISTRICT_HALL,
+  { minX: 9, maxX: 13, minZ: 14, maxZ: 18 }, // petak percontohan
+  { minX: 27, maxX: 29, minZ: 14, maxZ: 15 }, // tumpukan jerami
+  { minX: 30, maxX: 31, minZ: 16, maxZ: 17 }, // kincir angin
+  { minX: 20, maxX: 20, minZ: 20, maxZ: 20 }, // Pak Tani
+  { minX: 22, maxX: 27, minZ: 20, maxZ: 21 }, // papan rekrutmen & calon pekerja
+  { minX: 8, maxX: 8, minZ: 25, maxZ: 25 }, // motor
+];
+export const DISTRICT_ARRIVE_PATH: TravelPath = [
+  [-6, 28.2],
+  [8.5, 28.2],
+  [8.5, 25.6],
+];
+export const DISTRICT_DEPART_PATH: TravelPath = [
+  [8.5, 25.6],
+  [7.9, 28.2],
+  [-6, 28.2],
+];
+
+// Titik kerja pekerja di kebun pemain
+export const WORKER_HOME_SPOTS = {
+  planter: { x: 14.6, z: 27.4 },
+  waterer: { x: 19.4, z: 27.4 },
+  seller: { x: 23.5, z: 34.15 },
+} as const;
+/** Teras rumah untuk berteduh saat hujan deras */
+export const WORKER_SHELTER_SPOTS = [
+  { x: 16.4, z: 26.5 },
+  { x: 17.6, z: 26.5 },
+  { x: 18.7, z: 26.6 },
+];
+/** Joko beristirahat di sini di luar jam kios (dekat rumah) */
+export const WORKER_SELLER_REST = { x: 21.2, z: 27.2 };
+/** Titik masuk ke balik kios (sel kios sendiri terblokir untuk pathfinding) */
+export const WORKER_KIOSK_APPROACH = { x: 23.5, z: 33.5 };
 
 export const rectContains = (r: CellRect, x: number, z: number): boolean =>
   x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
@@ -438,6 +501,17 @@ export const createStarterProgress = (): PlayerProgress => {
     marketTrend: { today: generateTrends(1), tomorrow: generateTrends(1) },
     kioskOpen: false,
     today: emptyDailyStats(),
+    // Hari ke-1 selalu cerah (tutorial menyiram manual tidak terganggu hujan)
+    weather: { current: 'cerah', day: 1, changeAt: -1, next: null, lastHeavyDay: -99 },
+    mail: [],
+    quests: null,
+    workers: {
+      planter: { hired: false, active: true },
+      waterer: { hired: false, active: true },
+      seller: { hired: false, active: true },
+    },
+    workerSeedPref: 'auto',
+    flags: { inviteSent: false, workerTutorialDone: false, districtVisited: false },
   };
 };
 

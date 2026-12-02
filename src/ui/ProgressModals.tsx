@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Coins, Gift, Moon, Sprout, Trophy, Users, Wrench } from 'lucide-react';
+import { Coins, Gift, Moon, Sprout, Tractor, Trophy, Users, Wrench } from 'lucide-react';
 import { CROPS, LEVEL_COIN_REWARD, LEVEL_EXP, MAX_LEVEL, cropsUnlockedAt, levelForExp, levelProgress } from '../data/catalog';
 import { useGameStore } from '../store/useGameStore';
 import { CropIcon } from './CropIcon';
+import { DISTRICT_UNLOCK_LEVEL } from '../data/workers';
 import { WoodButton } from './ModalShell';
 
 export const DailyRecapModal = () => {
@@ -138,8 +139,16 @@ export const LevelUpModal = () => {
                     </li>
                   )}
                   <li>
-                    <Wrench size={18} /> Upgrade karakter Lv. {level} kini tersedia di Bengkel Pasar Kota
+                    <Wrench size={18} /> <span className="levelup-list__text">Upgrade karakter Lv. {level} kini tersedia di Bengkel Pasar Kota</span>
                   </li>
+                  {level === DISTRICT_UNLOCK_LEVEL && (
+                    <li>
+                      <Tractor size={18} />{' '}
+                      <span className="levelup-list__text">
+                        <b>Distrik Pertanian Pak Tani</b> terbuka! Rekrut pekerja kebun permanen.
+                      </span>
+                    </li>
+                  )}
                 </ul>
                 <p className="text-[11px] font-bold text-[#8a5a33]">
                   {level < MAX_LEVEL ? `Level berikutnya di ${LEVEL_EXP[level + 1]} EXP` : 'Kamu sudah mencapai level tertinggi!'}

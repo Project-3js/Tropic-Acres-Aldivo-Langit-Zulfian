@@ -6,6 +6,9 @@ import { FENCE_LEVELS, FIXED_PATH_CELLS, GRID_SIZE, isInsideFence } from '../dat
 import { useGameStore } from '../store/useGameStore';
 import { cameraRuntime, decorRuntime, envRuntime, playerRuntime } from '../systems/runtime';
 import { hash3 } from '../systems/Wilderness';
+import { SoundEngine } from '../systems/SoundEngine';
+import { WEATHER_INFO, weatherRuntime } from '../systems/Weather';
+import { umbrellaRuntime } from './Umbrellas';
 import type { FenceLevel, ObstacleKind } from '../types/game';
 import { NO_RAYCAST, bakeGeometries, composeMatrix, getLowObstacleGeometry, lanternGlassMaterial, vertexMaterial, waterMaterial, type BakeItem } from './AssetRegistry';
 
@@ -43,6 +46,8 @@ const SKY_KEYS: SkyKey[] = [
 
 const cA = new THREE.Color();
 const cB = new THREE.Color();
+const RAIN_GRAY = new THREE.Color();
+const FLASH = new THREE.Color('#EEF4FF');
 const lerpColor = (out: THREE.Color, a: string, b: string, k: number) => out.copy(cA.set(a)).lerp(cB.set(b), k);
 const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -218,8 +223,9 @@ export const SceneEnvironment = memo(() => {
     });
   }, [quality, gl, scene]);
 
-  useFrameTask((state) => {
+  useFrameTask((state, rawDt) => {
     const st = useGameStore.getState();
+    const dt = Math.min(rawDt, 0.1);
     // --- jam dunia: animasi tidur > jam in-game > diorama menu
     const sl = envRuntime.sleep;
     if (sl.active) {
@@ -248,13 +254,56 @@ export const SceneEnvironment = memo(() => {
       lerpColor(hemi.groundColor, a.hemiGround, b.hemiGround, k);
       hemi.intensity = a.hemiI + (b.hemiI - a.hemiI) * k;
     }
+    // --- cuaca: langit kelabu, cahaya matahari meredup, kabut menebal, kilat lembut saat hujan deras
+    const wType = st.screen === 'PLAYING' ? st.progress.weather.current : 'cerah';
+    const info = WEATHER_INFO[wType];
+    const wk = 1 - Math.exp(-dt * 1.2);
+    weatherRuntime.dim += (info.dim - weatherRuntime.dim) * wk;
+    weatherRuntime.drops += (info.drops - weatherRuntime.drops) * (1 - Math.exp(-dt * 0.9));
+    if (info.drops === 0 && weatherRuntime.drops < 3) weatherRuntime.drops = 0;
+    weatherRuntime.umbrella = info.umbrella;
+    weatherRuntime.heavy = wType === 'hujan_deras';
+    umbrellaRuntime.on = info.umbrella && st.screen === 'PLAYING';
+    const dim = weatherRuntime.dim;
+    if (dim > 0.002) {
+      const L = bg.r * 0.3 + bg.g * 0.59 + bg.b * 0.11;
+      RAIN_GRAY.setRGB(L * 0.8, L * 0.86, L * 0.94);
+      bg.lerp(RAIN_GRAY, Math.min(1, dim * 1.1));
+      if (sun) {
+        sun.intensity *= 1 - dim * 0.85;
+        sun.color.lerp(RAIN_GRAY.setRGB(0.82, 0.86, 0.92), dim * 0.6);
+      }
+      if (hemi) {
+        hemi.intensity *= 1 - dim * 0.42;
+        hemi.color.lerp(RAIN_GRAY.setRGB(0.72, 0.78, 0.86), dim * 0.5);
+      }
+    }
+    const nowMs = performance.now();
+    if (weatherRuntime.heavy && st.screen === 'PLAYING') {
+      if (weatherRuntime.nextFlashAt === 0) weatherRuntime.nextFlashAt = nowMs + 3000 + Math.random() * 5000;
+      if (nowMs > weatherRuntime.nextFlashAt) {
+        weatherRuntime.flash = 1;
+        weatherRuntime.nextFlashAt = nowMs + 5000 + Math.random() * 9000;
+        SoundEngine.thunder();
+      }
+    } else weatherRuntime.nextFlashAt = 0;
+    if (weatherRuntime.flash > 0.001) {
+      weatherRuntime.flash *= Math.exp(-dt * 5.5);
+      const f = weatherRuntime.flash * (0.6 + Math.sin(nowMs * 0.05) * 0.4);
+      bg.lerp(FLASH, f * 0.32);
+      if (hemi) hemi.intensity += f * 0.7;
+    } else weatherRuntime.flash = 0;
+    fog.color.copy(bg);
+    fog.near = 70 - dim * 22;
+    fog.far = 150 - dim * 36;
+
     const night = nightFactor(t);
-    lanternGlassMaterial.emissiveIntensity = 0.06 + night * 2.4;
+    lanternGlassMaterial.emissiveIntensity = 0.06 + night * 2.4 + dim * 0.5;
     waterMaterial.emissiveIntensity = 0.12 + Math.sin(state.clock.elapsedTime * 2.2) * 0.06 + night * 0.05;
 
     // --- bayangan lembut mengikuti pemain
     if (st.screen === 'MAIN_MENU') target.set(20, 0, 26);
-    else if (st.mode === 'decor') target.copy(cameraRuntime.pan);
+    else if (st.mode === 'decor' || cameraRuntime.freeLook) target.copy(cameraRuntime.pan);
     else target.set(playerRuntime.pos.x, 0, playerRuntime.pos.z);
     if (sun) {
       const phi = (Math.min(0.78, Math.max(0.24, t)) - 0.5) * Math.PI;

@@ -11,6 +11,9 @@ import {
   RESEARCH_BOARD_CELL,
   TOWN_MOTOR,
   TOWN_SHOPS,
+  DISTRICT_MOTOR,
+  DISTRICT_PAKTANI,
+  DISTRICT_BOARD,
   TOWN_SHOP_FRONT_Z,
   WELL_RECT,
   cellIndex,
@@ -73,6 +76,21 @@ const resolveTown = (px: number, pz: number): Candidate | null => {
   return cands[0].it;
 };
 
+/** Distrik Pertanian Pak Tani: motor pulang, Pak Tani, papan rekrutmen */
+const resolveDistrict = (px: number, pz: number): Candidate | null => {
+  const R = INTERACT_RADIUS;
+  const cands: Array<{ d: number; it: Candidate }> = [];
+  const dMotor = Math.hypot(px - DISTRICT_MOTOR.x, pz - DISTRICT_MOTOR.z);
+  if (dMotor <= R + 0.2) cands.push({ d: dMotor, it: make('ride_home', 'Pulang ke Kebun', true, DISTRICT_MOTOR.x, DISTRICT_MOTOR.z, -30) });
+  const dPak = Math.hypot(px - DISTRICT_PAKTANI.x, pz - DISTRICT_PAKTANI.z);
+  if (dPak <= R + 0.3) cands.push({ d: dPak, it: make('talk_paktani', 'Bicara dengan Pak Tani', true, DISTRICT_PAKTANI.x, DISTRICT_PAKTANI.z, -40) });
+  const dBoard = Math.hypot(px - (DISTRICT_BOARD.x + 2.2), pz - (DISTRICT_BOARD.z + 0.6));
+  if (dBoard <= R + 0.9) cands.push({ d: dBoard + 0.1, it: make('talk_paktani', 'Rekrut Pekerja', true, DISTRICT_BOARD.x, DISTRICT_BOARD.z, -41) });
+  if (cands.length === 0) return null;
+  cands.sort((a, b) => a.d - b.d);
+  return cands[0].it;
+};
+
 /**
  * resolveNearbyAction — penentu Tombol Aksi Kontekstual yang deterministik.
  * 1) Cek peta aktif DULU: di kota hanya toko & motor pulang; di kebun hanya objek kebun.
@@ -84,6 +102,7 @@ export const resolveInteraction = (ctx: InteractionContext): Interaction | null 
   const px = playerRuntime.pos.x;
   const pz = playerRuntime.pos.z;
   if (ctx.location === 'town') return finalize(resolveTown(px, pz), 'town');
+  if (ctx.location === 'district') return finalize(resolveDistrict(px, pz), 'district');
   const isVisit = ctx.mode === 'visit';
   return finalize(resolveFarm(ctx, px, pz), isVisit ? 'visit' : 'farm');
 };
@@ -120,7 +139,7 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
       tier0.push({ d: dWell, it: make('fetch_water', full ? 'Ember Penuh' : 'Ambil Air', true, 22, 23, -5) });
     }
     const dMotor = Math.hypot(px - FARM_MOTOR.x, pz - FARM_MOTOR.z);
-    if (dMotor <= R + 0.2) tier0.push({ d: dMotor, it: make('ride_motor', 'Naik Motor ke Pasar', true, FARM_MOTOR.x, FARM_MOTOR.z, -8) });
+    if (dMotor <= R + 0.2) tier0.push({ d: dMotor, it: make('ride_motor', 'Naik Motor', true, FARM_MOTOR.x, FARM_MOTOR.z, -8) });
     const dKiosk = rectDistance(KIOSK_RECT, px, pz);
     if (dKiosk <= R) {
       const night = !isKioskHours(ctx.clockMinutes);
@@ -200,7 +219,8 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
         const kind = obstacles.get(idx);
         if (kind && isInsideFence(bounds, x, z)) {
           const cost = OBSTACLES[kind].clearCost;
-          cand = make('clear', `Bersihkan (${cost})`, ctx.progress.coins >= cost, wx, wz, idx, cost);
+          // Selalu aktif: membuka panel Bersihkan Lahan (paket 1 objek s.d. semua, diskon borongan)
+          cand = make('clear', 'Bersihkan Lahan', true, wx, wz, idx, cost);
         }
       }
       if (cand) {

@@ -2,8 +2,11 @@ import { useEffect } from 'react';
 import { FENCE_LEVELS, SPRINKLER_INTERVAL_MS } from '../data/catalog';
 import { useGameStore } from '../store/useGameStore';
 import { startWaterHold, stopWaterHold } from './Gestures';
+import { workerBrainTick } from './WorkerBrain';
+import { SoundEngine } from './SoundEngine';
+import { WEATHER_INFO } from './Weather';
 import { gridOccupancy } from './GridOccupancy';
-import { cameraRuntime, holdRuntime, inputRuntime, playerRuntime, setPlayerPath } from './runtime';
+import { cameraRuntime, focusOnPlayer, holdRuntime, inputRuntime, playerRuntime, setPlayerPath } from './runtime';
 
 // ============================================================================
 // Loop berbasis interval (di luar useFrame) — aman memicu update React.
@@ -71,7 +74,18 @@ export const useGameLoops = (): void => {
       useGameStore.getState().clockTick(dt);
     }, 200);
     const sprinkler = window.setInterval(() => useGameStore.getState().sprinklerTick(), SPRINKLER_INTERVAL_MS);
+    // Hujan menyiram seluruh kebun (1 dtk) & otak pekerja kebun (250 ms) — di luar useFrame
+    const weather = window.setInterval(() => {
+      const st = useGameStore.getState();
+      st.weatherTick();
+      // Suara hujan sintetis mengikuti cuaca (lewat jalur SFX → ikut volume & bisu)
+      const paused = st.modals.pause || st.modals.settings;
+      SoundEngine.setRain(st.screen === 'PLAYING' && !paused ? WEATHER_INFO[st.progress.weather.current].rainVolume : 0);
+    }, 1000);
+    const workers = window.setInterval(workerBrainTick, 250);
     return () => {
+      window.clearInterval(weather);
+      window.clearInterval(workers);
       unsubscribe();
       window.clearInterval(fast);
       window.clearInterval(npcLoop);
@@ -86,7 +100,7 @@ const isTyping = (e: KeyboardEvent): boolean => {
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
 };
 
-/** Keyboard untuk pengujian desktop: WASD/Panah, Space/F aksi, Q/E putar, +/- zoom, Esc jeda */
+/** Keyboard untuk pengujian desktop: WASD/Panah, Space/F aksi, C fokus karakter, +/- zoom, Esc jeda (tanpa putar kamera) */
 export const useKeyboardControls = (): void => {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -98,6 +112,7 @@ export const useKeyboardControls = (): void => {
       const m = st.modals;
       const blocking =
         m.pause || m.settings || m.visit || m.howToPlay || m.newGame || m.seedPicker || m.research || m.seedShop || m.upgradeShop ||
+        m.mail || m.quests || m.bulkClear || m.fastTravel || m.hireWorker || m.workers ||
         st.plantGesture !== null || st.recap !== null || st.levelUps.length > 0 || st.traveling;
       switch (e.code) {
         case 'Space':
@@ -110,11 +125,9 @@ export const useKeyboardControls = (): void => {
           else st.performInteraction();
           break;
         }
-        case 'KeyQ':
-          cameraRuntime.azimuthIndex -= 1;
-          break;
-        case 'KeyE':
-          cameraRuntime.azimuthIndex += 1;
+        case 'KeyC':
+          // fokus kamera kembali ke karakter (pengganti putar kamera Q/E yang dihapus)
+          focusOnPlayer();
           break;
         case 'Equal':
         case 'NumpadAdd':
@@ -126,6 +139,12 @@ export const useKeyboardControls = (): void => {
           break;
         case 'Escape':
           if (m.seedPicker) st.closeModal('seedPicker');
+          else if (m.mail) st.closeModal('mail');
+          else if (m.quests) st.closeModal('quests');
+          else if (m.bulkClear) st.closeModal('bulkClear');
+          else if (m.fastTravel) st.closeModal('fastTravel');
+          else if (m.hireWorker) st.closeModal('hireWorker');
+          else if (m.workers) st.closeModal('workers');
           else if (m.settings) st.closeModal('settings');
           else if (m.visit) st.closeModal('visit');
           else if (m.howToPlay) st.closeModal('howToPlay');

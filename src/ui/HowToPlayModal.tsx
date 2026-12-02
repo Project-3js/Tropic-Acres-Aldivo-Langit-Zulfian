@@ -1,4 +1,31 @@
-import { Axe, BarChart3, BedDouble, Bike, Droplets, Footprints, Heart, Paintbrush, Sprout, Store, Wrench } from 'lucide-react';
+import {
+  Axe,
+  BarChart3,
+  BedDouble,
+  Bike,
+  ClipboardList,
+  Clock,
+  CloudRain,
+  Droplets,
+  Footprints,
+  Gamepad2,
+  HardHat,
+  Hand,
+  Heart,
+  LocateFixed,
+  Mail,
+  Map as MapIcon,
+  Maximize,
+  MousePointerClick,
+  Paintbrush,
+  Pause,
+  Plus,
+  ShoppingBasket,
+  Sprout,
+  Store,
+  Wrench,
+} from 'lucide-react';
+import { CoinIcon } from './CropIcon';
 import type { ReactNode } from 'react';
 import { useGameStore } from '../store/useGameStore';
 import { ModalShell, WoodButton } from './ModalShell';
@@ -15,6 +42,30 @@ const TIPS: Array<{ icon: ReactNode; title: string; text: string; tint: string }
   { icon: <Axe size={22} />, title: 'Perluas lahan', text: 'Papan dekat gerbang memperluas pagar. Hutan baru dibersihkan manual.', tint: '#F6EBDD' },
   { icon: <Paintbrush size={22} />, title: 'Mode Dekor', text: 'Pasang sprinkler, lentera, jalan setapak, dan ganti warna tenda kios.', tint: '#FDEAF0' },
   { icon: <Heart size={22} />, title: 'Kunjungi', text: 'Mampir ke kebun tetangga, bantu siram, dan beri Like.', tint: '#FDE4E4' },
+];
+
+/** Glosarium visual: setiap elemen HUD + 1 kalimat fungsi */
+const GLOSSARY: Array<{ icon: ReactNode; name: string; text: string }> = [
+  { icon: <span className="glossary__lv">Lv.</span>, name: 'Nama Kebun & Level', text: 'Bar ungu = EXP. Ketuk untuk melihat EXP yang dibutuhkan, benih level berikutnya & stat upgrade.' },
+  { icon: <Clock size={18} />, name: 'Jam & Kios', text: 'Jam 24 jam. Chip BUKA/TUTUP = status kios (buka 06:00–18:59), ketuk chip untuk buka/tutup.' },
+  { icon: <CloudRain size={18} />, name: 'Cuaca', text: 'Ikon di jam. Hujan menyiram seluruh kebun otomatis; hujan deras membuat warga tetap di rumah.' },
+  { icon: <CoinIcon size={18} />, name: 'Koin', text: 'Untuk benih, upgrade karakter, perluas lahan, bersihkan lahan & rekrut pekerja.' },
+  { icon: <Droplets size={18} />, name: 'Air', text: 'Isi ember di Sumur. Tiap siraman memakai 1 air.' },
+  { icon: <ShoppingBasket size={18} />, name: 'Keranjang', text: 'Ketuk untuk melihat hasil panen & stok benih per komoditas.' },
+  { icon: <Mail size={18} />, name: 'Surat', text: 'Surat pagi dari Pak Tani berisi 3 tugas harian; titik merah = surat baru.' },
+  { icon: <ClipboardList size={18} />, name: 'Tugas', text: 'Progres 3 tugas harian; klaim hadiah Koin & EXP + bonus bila ketiganya selesai.' },
+  { icon: <HardHat size={18} />, name: 'Pekerja', text: 'Muncul setelah merekrut di Distrik Pak Tani (Lv. 5): atur benih & status kerja.' },
+  { icon: <BarChart3 size={18} />, name: 'Riset', text: 'Tren hari ini & besok. Komoditas tren dijual ×1,5; titik oranye = tren baru.' },
+  { icon: <MapIcon size={18} />, name: 'Main · Dekor · Kunjungi', text: 'Bertani, menghias kebun, atau mampir ke kebun tetangga.' },
+  { icon: <Plus size={18} />, name: 'Zoom + / −', text: 'Perbesar atau perkecil tampilan (juga cubit 2 jari / scroll mouse).' },
+  { icon: <LocateFixed size={18} />, name: 'Fokus', text: 'Kamera kembali ke karaktermu seketika (tombol C di komputer).' },
+  { icon: <Hand size={18} />, name: 'Geser Layar', text: 'Geser 1 jari / klik-tahan-geser untuk melihat seluruh peta. Kamera ikut lagi saat kamu berjalan.' },
+  { icon: <Pause size={18} />, name: 'Jeda', text: 'Simpan, Pengaturan, Kelola Pekerja, Ulangi Tutorial, atau kembali ke menu.' },
+  { icon: <Maximize size={18} />, name: 'Layar Penuh', text: 'Main tanpa bilah browser.' },
+  { icon: <Gamepad2 size={18} />, name: 'Joystick', text: 'Gerakkan karakter. Bisa juga ketuk tanah tujuan atau WASD.' },
+  { icon: <Sprout size={18} />, name: 'Benih', text: 'Buka kantong benih dan pilih yang mau ditanam.' },
+  { icon: <MousePointerClick size={18} />, name: 'Tombol Aksi', text: 'Berubah sesuai benda terdekat (Tanam/Siram/Panen/Motor/Kios) + petunjuk kecil cara memakainya.' },
+  { icon: <Footprints size={18} />, name: 'Dekati Objek', text: 'Tampil saat tidak ada benda di dekatmu — jalan ke petak, sumur, motor, atau kios.' },
 ];
 
 export const HowToPlayModal = () => {
@@ -40,7 +91,7 @@ export const HowToPlayModal = () => {
     <ModalShell
       open={open}
       onClose={() => close('howToPlay')}
-      title="Cara Bermain"
+      title="Cara Bermain & Tombol"
       width="max-w-3xl"
       z={85}
       footer={
@@ -54,6 +105,18 @@ export const HowToPlayModal = () => {
         </div>
       }
     >
+      <h3 className="glossary__title">Tombol di Layar</h3>
+      <ul className="glossary">
+        {GLOSSARY.map((g) => (
+          <li key={g.name}>
+            <span className="glossary__icon">{g.icon}</span>
+            <span className="min-w-0">
+              <b>{g.name}</b> — {g.text}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <h3 className="glossary__title">Cara Bermain</h3>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-4">
         {TIPS.map((t) => (
           <article key={t.title} className="tip-card" style={{ background: t.tint }}>

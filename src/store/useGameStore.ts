@@ -18,6 +18,7 @@ import {
   LEVEL_EXP,
   MAX_LEVEL,
   CLOCK_MS_PER_10MIN,
+  NPC_LANE_Z,
   NPC_SPAWN_XS,
   OBSTACLES,
   PLAYER_SPAWN_HOME,
@@ -48,7 +49,16 @@ import {
   isKioskHours,
   rollYield,
   MINUTE_GROWTH_SEC,
+  DISTRICT_ARRIVE_PATH,
+  DISTRICT_DEPART_PATH,
+  DISTRICT_DISMOUNT,
+  WORKER_HOME_SPOTS,
 } from '../data/catalog';
+import { QUEST_BONUS, claimableCount, generateDailyQuests, makeDailyMail, makeInviteMail, questDone, questText } from '../data/dailyQuests';
+import { DISTRICT_UNLOCK_LEVEL, WORKERS, WORKER_ORDER } from '../data/workers';
+import { computeClearOptions, describeCounts, obstaclesInsideFence, type ClearOptionId } from '../systems/BulkClear';
+import { WEATHER_INFO, isRainy, planDayWeather } from '../systems/Weather';
+import { workerRuntime } from '../systems/WorkerRuntime';
 import { FarmApiService } from '../services/FarmApiService';
 import { cropProgress, secondsLeft } from '../systems/CropMath';
 import { objectMapOf, rectDistance } from '../systems/FarmIndex';
@@ -76,6 +86,10 @@ import type {
   ChatLine,
   CommunityFarmSummary,
   CropId,
+  MailItem,
+  QuestBoard,
+  QuestKind,
+  WorkerRole,
   GameLocation,
   RecapData,
   UpgradeStat,
@@ -147,6 +161,18 @@ export interface GameStore {
 
   modals: Record<ModalId, boolean>;
   seedTargetCell: number | null;
+  /** rintangan acuan untuk panel Bersihkan Lahan */
+  bulkClearCell: number | null;
+  /** surat yang sedang dibaca di Kotak Surat */
+  mailOpenId: string | null;
+  /** mini-tutorial rekrut pekerja (kunjungan pertama ke Distrik Pak Tani) */
+  workerTut: WorkerTutStep;
+  /** mini-tutorial panel rekrut: 0 Penanam · 1 Penyiram · 2 Penjual · 3 rekrut/tutup */
+  workerTutCard: number;
+  /** popover info HUD yang terbuka (ketuk pill Level / Jam-Cuaca) */
+  hudPop: 'level' | 'weather' | null;
+  /** hari terakhir Riset Pasar dibuka (badge oranye di tombol Riset) */
+  researchSeenDay: number;
   decor: DecorUIState;
   toasts: Toast[];
   floatingTexts: FloatingText[];
@@ -217,11 +243,37 @@ export interface GameStore {
   finishRecap: () => void;
   startNewDay: (reason: 'sleep' | 'natural', skippedMinutes: number) => void;
   dismissLevelUp: () => void;
+  /** Tombol "Naik Motor": di kebun membuka pilihan tujuan, di kota/distrik langsung pulang */
   rideMotor: () => void;
+  /** Berangkat naik motor ke tujuan tertentu */
+  departTo: (dest: GameLocation) => void;
   talkToShop: (index: number) => void;
+
+  // --- v1.6: cuaca, surat & quest, bersih massal, pekerja
+  weatherTick: () => void;
+  openMailbox: () => void;
+  readMail: (id: string) => void;
+  acceptDailyQuests: () => void;
+  claimQuest: (id: string) => void;
+  claimQuestBonus: () => void;
+  openBulkClear: (cell: number) => void;
+  executeBulkClear: (id: ClearOptionId) => void;
+  talkToPakTani: () => void;
+  setWorkerTut: (step: WorkerTutStep) => void;
+  nextWorkerTutCard: () => void;
+  setHudPop: (pop: 'level' | 'weather' | null) => void;
+  hireWorker: (role: WorkerRole) => void;
+  setWorkerActive: (role: WorkerRole, active: boolean) => void;
+  setWorkerSeedPref: (pref: CropId | 'auto') => void;
+  workerPlant: (cell: number, cropId: CropId) => boolean;
+  workerWater: (cell: number) => boolean;
+  workerServe: () => boolean;
+  workerOpenKiosk: () => void;
 
   // --- tutorial
   tutorialEvent: (evt: TutorialEvent) => void;
+  /** tombol "Lanjut" pada tur tombol HUD */
+  tutorialNext: () => void;
   claimTutorialReward: () => void;
   skipTutorial: () => void;
   restartTutorial: () => void;
@@ -235,7 +287,15 @@ export interface GameStore {
 // Helper murni
 // ============================================================================
 export const TUTORIAL_ORDER: TutorialStep[] = [
+  'TOUR_INFO',
+  'TOUR_RESOURCES',
+  'TOUR_MAIL_QUEST',
+  'TOUR_RESEARCH',
+  'TOUR_MODES',
+  'TOUR_CAMERA',
+  'TOUR_CONTROLS',
   'MOVE',
+  'OPEN_MAIL_QUEST',
   'MARKET_RESEARCH',
   'GO_TO_MOTORBIKE',
   'BUY_SEED_IN_TOWN',
@@ -246,8 +306,18 @@ export const TUTORIAL_ORDER: TutorialStep[] = [
   'SLEEP_NEXT_DAY',
   'FINISH_GUIDE',
 ];
+/** Langkah tur HUD: maju dengan tombol "Lanjut" */
+export const TOUR_STEPS: TutorialStep[] = ['TOUR_INFO', 'TOUR_RESOURCES', 'TOUR_MAIL_QUEST', 'TOUR_RESEARCH', 'TOUR_MODES', 'TOUR_CAMERA', 'TOUR_CONTROLS'];
 const TUTORIAL_EVENT_FOR: Partial<Record<TutorialStep, TutorialEvent>> = {
+  TOUR_INFO: 'tour_next',
+  TOUR_RESOURCES: 'tour_next',
+  TOUR_MAIL_QUEST: 'tour_next',
+  TOUR_RESEARCH: 'tour_next',
+  TOUR_MODES: 'tour_next',
+  TOUR_CAMERA: 'tour_next',
+  TOUR_CONTROLS: 'tour_next',
   MOVE: 'moved',
+  OPEN_MAIL_QUEST: 'quests_opened',
   MARKET_RESEARCH: 'research_opened',
   GO_TO_MOTORBIKE: 'arrived_town',
   BUY_SEED_IN_TOWN: 'seed_bought',
@@ -257,7 +327,44 @@ const TUTORIAL_EVENT_FOR: Partial<Record<TutorialStep, TutorialEvent>> = {
   HARVEST_AND_SELL: 'sold',
   SLEEP_NEXT_DAY: 'slept',
 };
-const freshTutorial = (active: boolean): TutorialState => ({ active, step: 'MOVE', boughtInTown: false });
+const freshTutorial = (active: boolean): TutorialState => ({ active, step: 'TOUR_INFO', boughtInTown: false });
+
+// Lini masa perjalanan motor (ms sejak tombol Berangkat ditekan)
+const TRAVEL_MOUNT_MS = 350;
+const TRAVEL_DEPART_MS = 2100;
+const TRAVEL_OVERLAY_AT = TRAVEL_MOUNT_MS + Math.round(TRAVEL_DEPART_MS * 0.8);
+const TRAVEL_SWITCH_AT = TRAVEL_OVERLAY_AT + 400;
+const TRAVEL_ARRIVE_DELAY_MS = 450;
+const TRAVEL_ARRIVE_MS = 2300;
+export const TRAVEL_DONE_AT = TRAVEL_SWITCH_AT + TRAVEL_ARRIVE_DELAY_MS + TRAVEL_ARRIVE_MS + 250;
+
+/** Mini-tutorial rekrut pekerja: sambutan → bicara dengan Pak Tani → pilih pekerja → selesai */
+export type WorkerTutStep = 'off' | 'welcome' | 'talk' | 'hire' | 'hired';
+
+/** Tambah progres quest harian (murni). Hanya tercatat setelah surat harian dibaca/diterima. */
+const bumpQuests = (board: QuestBoard | null, kind: QuestKind, amount: number, crop: CropId | null = null): QuestBoard | null => {
+  if (!board || !board.accepted || amount <= 0) return board;
+  let changed = false;
+  const list = board.list.map((q) => {
+    if (q.kind !== kind || q.claimed || q.progress >= q.target) return q;
+    if (q.cropId && q.cropId !== crop) return q;
+    changed = true;
+    return { ...q, progress: Math.min(q.target, q.progress + amount) };
+  });
+  return changed ? { ...board, list } : board;
+};
+
+/** Surat harian + 3 quest untuk hari `day` (surat lama >3 hari dibuang, maks. 20 surat) */
+const deliverDaily = (progress: PlayerProgress, farm: FarmData, day: number): Pick<PlayerProgress, 'quests' | 'mail'> => {
+  const board = generateDailyQuests({ day, level: progress.level, obstaclesInside: obstaclesInsideFence(farm).size, trend: progress.marketTrend.today });
+  const mail: MailItem[] = [makeDailyMail(day, board), ...progress.mail.filter((m) => m.id !== `mail_daily_${day}` && (m.kind !== 'daily' || day - m.day < 3))].slice(0, 20);
+  return { quests: board, mail };
+};
+
+export const unreadMailCount = (p: PlayerProgress): number => p.mail.filter((m) => !m.read).length;
+export const questClaimable = (p: PlayerProgress): number => claimableCount(p.quests);
+export const hiredWorkers = (p: PlayerProgress): WorkerRole[] => (Object.keys(p.workers) as WorkerRole[]).filter((r) => p.workers[r].hired);
+export const districtUnlocked = (p: PlayerProgress): boolean => p.level >= DISTRICT_UNLOCK_LEVEL;
 
 /** Kios efektif buka: sakelar BUKA + jam operasional 06:00–18:59 */
 export const kioskIsOpen = (s: Pick<GameStore, 'progress' | 'clockMinutes'>): boolean => s.progress.kioskOpen && isKioskHours(s.clockMinutes);
@@ -265,7 +372,22 @@ export const kioskIsOpen = (s: Pick<GameStore, 'progress' | 'clockMinutes'>): bo
 const totalHarvest = (p: PlayerProgress): number => CROP_ORDER.reduce((a, c) => a + p.harvest[c], 0);
 
 /** Modal besar yang menutupi layar: tutorial disembunyikan & aksi kontekstual dibekukan selama terbuka */
-const BIG_MODALS: ModalId[] = ['settings', 'howToPlay', 'pause', 'visit', 'newGame', 'research', 'seedShop', 'upgradeShop'];
+const BIG_MODALS: ModalId[] = [
+  'settings',
+  'howToPlay',
+  'pause',
+  'visit',
+  'newGame',
+  'research',
+  'seedShop',
+  'upgradeShop',
+  'mail',
+  'quests',
+  'bulkClear',
+  'fastTravel',
+  'hireWorker',
+  'workers',
+];
 export const bigModalOpen = (s: Pick<GameStore, 'modals' | 'recap' | 'levelUps'>): boolean =>
   s.recap !== null || s.levelUps.length > 0 || BIG_MODALS.some((id) => s.modals[id]);
 
@@ -289,6 +411,12 @@ const closedModals = (): Record<ModalId, boolean> => ({
   research: false,
   seedShop: false,
   upgradeShop: false,
+  mail: false,
+  quests: false,
+  bulkClear: false,
+  fastTravel: false,
+  hireWorker: false,
+  workers: false,
 });
 
 export const selectActiveFarm = (s: Pick<GameStore, 'screen' | 'mode' | 'farm' | 'visitFarm' | 'menuFarm'>): FarmData => {
@@ -393,6 +521,63 @@ export const checkPlacementQuick = (farm: FarmData, x: number, z: number): Place
   return { ok: true };
 };
 
+type SetFn = (partial: Partial<GameStore>) => void;
+
+/** Kirim Surat Undangan Distrik Pak Tani bila sudah Lv. 5+ dan belum pernah dikirim (juga untuk save lama) */
+const sendInviteIfEligible = (get: () => GameStore, set: SetFn, toastDelayMs = 0): void => {
+  const s = get();
+  if (s.progress.level < DISTRICT_UNLOCK_LEVEL || s.progress.flags.inviteSent) return;
+  const mail = makeInviteMail(s.progress.dayCount);
+  set({
+    progress: {
+      ...s.progress,
+      mail: [mail, ...s.progress.mail.filter((m) => m.id !== mail.id)].slice(0, 20),
+      flags: { ...s.progress.flags, inviteSent: true },
+    },
+  });
+  const show = () => {
+    get().pushToast('✉️ Surat baru dari Pak Tani! Distrik Pertanian Pak Tani kini terbuka!', 'success');
+    SoundEngine.play('pop');
+  };
+  if (toastDelayMs > 0) window.setTimeout(show, toastDelayMs);
+  else show();
+};
+
+/** Penjualan ke 1 pelanggan (dipakai pemain & Joko si Penjual) — mengembalikan patch state */
+const applySale = (s: GameStore, target: NpcState, now: number) => {
+  const crop = target.order.cropId;
+  const trending = s.progress.marketTrend.today.includes(crop);
+  const earn = trendPrice(crop, s.progress.marketTrend) * target.order.qty;
+  const prevSale = s.progress.today.sales[crop] ?? { qty: 0, coins: 0 };
+  const progress: PlayerProgress = {
+    ...s.progress,
+    coins: s.progress.coins + earn,
+    totalSales: s.progress.totalSales + 1,
+    harvest: { ...s.progress.harvest, [crop]: s.progress.harvest[crop] - target.order.qty },
+    today: {
+      ...s.progress.today,
+      coins: s.progress.today.coins + earn,
+      customers: s.progress.today.customers + 1,
+      sales: { ...s.progress.today.sales, [crop]: { qty: prevSale.qty + target.order.qty, coins: prevSale.coins + earn } },
+    },
+    quests: bumpQuests(bumpQuests(s.progress.quests, 'serve', 1), 'earn', earn),
+  };
+  const npcs = s.npcs.map((n) => (n.id === target.id ? { ...n, phase: 'SERVED' as const, phaseStartedAt: now } : n));
+  return { progress, npcs, earn, trending };
+};
+
+/** Joko si Penjual sedang menjaga kios (kios tetap berjalan walau pemain pergi ke kota/distrik) */
+const sellerOnDuty = (s: Pick<GameStore, 'progress' | 'tutorial'>): boolean =>
+  s.progress.workers.seller.hired && s.progress.workers.seller.active && !s.tutorial.active;
+
+const WEATHER_TOAST: Record<string, string> = {
+  cerah: '☀️ Langit kembali cerah! Jangan lupa menyiram tanaman.',
+  mendung: '⛅ Awan mendung datang. Sebentar lagi mungkin hujan.',
+  gerimis: '🌦️ Gerimis turun — seluruh tanamanmu tersiram otomatis!',
+  hujan: '🌧️ Hujan turun! Seluruh kebunmu tersiram otomatis.',
+  hujan_deras: '⛈️ Hujan deras! Warga berteduh di rumah, tapi seluruh kebunmu tersiram otomatis!',
+};
+
 // ============================================================================
 // Store
 // ============================================================================
@@ -436,6 +621,12 @@ export const useGameStore = create<GameStore>()((set, get) => ({
 
   modals: closedModals(),
   seedTargetCell: null,
+  bulkClearCell: null,
+  mailOpenId: null,
+  workerTut: 'off',
+  workerTutCard: 0,
+  hudPop: null,
+  researchSeenDay: 0,
   decor: { tab: 'garden', selectedItem: null, rotation: 0, erase: false },
   toasts: [],
   floatingTexts: [],
@@ -457,13 +648,15 @@ export const useGameStore = create<GameStore>()((set, get) => ({
 
   startNewGame: (farmName) => {
     const farm = createStarterFarm(farmName);
-    const progress = createStarterProgress();
+    const base = createStarterProgress();
+    const progress: PlayerProgress = { ...base, ...deliverDaily(base, farm, 1) };
+    workerRuntime.reset();
     teleportPlayer(PLAYER_SPAWN_HOME.x, PLAYER_SPAWN_HOME.z);
     playerRuntime.traveled = 0;
     playerRuntime.facing = Math.PI;
     envRuntime.clock = DAY_START;
     envRuntime.sleep.active = false;
-    cameraRuntime.azimuthIndex = 0;
+    cameraRuntime.freeLook = false;
     cameraRuntime.targetZoom = 46;
     travelRuntime.active = false;
     set({
@@ -488,9 +681,14 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       interaction: null,
       selectedObstacle: null,
       sleeping: false,
+      bulkClearCell: null,
+      mailOpenId: null,
+      workerTut: 'off',
       hasSave: true,
       saveSummary: { farmName: farm.farmName, dayCount: 1 },
     });
+    // hari baru: pekerja memindai ulang pekerjaan (timer berbasis delta, bukan jam → tak pernah "menunggu selamanya")
+    workerRuntime.resetTargets();
     SoundEngine.play('morning');
     void get().saveNow(true);
   },
@@ -507,9 +705,15 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     envRuntime.clock = save.clockMinutes;
     envRuntime.sleep.active = false;
     travelRuntime.active = false;
+    workerRuntime.reset();
+    // Migrasi aman: surat & quest hari ini, cuaca hari ini (save lama belum punya)
+    let progress = save.progress;
+    const day = progress.dayCount;
+    if (!progress.quests || progress.quests.day !== day) progress = { ...progress, ...deliverDaily(progress, save.farm, day) };
+    if (progress.weather.day !== day) progress = { ...progress, weather: planDayWeather(day, progress.weather) };
     set({
       farm: save.farm,
-      progress: save.progress,
+      progress,
       tutorial: save.tutorial,
       location: 'farm',
       clockMinutes: Math.floor(save.clockMinutes / 10) * 10,
@@ -529,8 +733,13 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       interaction: null,
       selectedObstacle: null,
       sleeping: false,
+      bulkClearCell: null,
+      mailOpenId: null,
+      workerTut: 'off',
     });
     get().pushToast(`Selamat datang kembali di ${save.farm.farmName}!`, 'success');
+    // Save lama yang sudah Lv. 5+ tapi belum menerima undangan → kirim sekarang
+    sendInviteIfEligible(get, set, 1800);
   },
 
   returnToMenu: () => {
@@ -555,6 +764,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       npcs: [],
       modals: closedModals(),
       interaction: null,
+      workerTut: 'off',
       menuFarm: FarmApiService.getDioramaFarm(),
       saveSummary: { farmName: s.farm.farmName, dayCount: s.progress.dayCount },
       hasSave: true,
@@ -574,14 +784,24 @@ export const useGameStore = create<GameStore>()((set, get) => ({
 
   openModal: (id) => {
     SoundEngine.play('click');
+    if (get().hudPop) set({ hudPop: null });
     if (BIG_MODALS.includes(id)) get().resetInteractionState();
     set((s) => ({ modals: { ...s.modals, [id]: true } }));
     if (id === 'visit') void get().loadCommunity();
+    if (id === 'quests') get().tutorialEvent('quests_opened');
   },
 
   closeModal: (id) => {
     set((s) => ({ modals: { ...s.modals, [id]: false }, seedTargetCell: id === 'seedPicker' ? null : s.seedTargetCell }));
     if (BIG_MODALS.includes(id)) get().resetInteractionState();
+    // Panel rekrut ditutup tanpa merekrut saat mini-tutorial → tandai selesai (koin mungkin belum cukup)
+    if (id === 'hireWorker' && get().workerTut === 'hire') {
+      const cur = get();
+      const cheapest = WORKER_ORDER.filter((r) => !cur.progress.workers[r].hired).reduce((m, r) => Math.min(m, WORKERS[r].cost), Infinity);
+      get().setWorkerTut('off');
+      if (cur.progress.coins < cheapest) get().pushToast('Kumpulkan koin dulu, lalu kembali ke Balai Tani untuk merekrut pekerja!', 'info');
+      else get().pushToast('Tutorial selesai. Bicara dengan Pak Tani kapan saja untuk merekrut pekerja.', 'info');
+    }
   },
 
   updateSettings: (patch) => {
@@ -623,6 +843,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       return;
     }
     const activeMap = s.mode === 'visit' ? 'visit' : s.location;
+    // (scope 'district' = Distrik Pertanian Pak Tani)
     if (it.scope !== activeMap) {
       set({ interaction: null });
       return;
@@ -660,7 +881,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         }
         break;
       case 'clear':
-        s.clearObstacle(it.cell);
+        // Panel Bersihkan Lahan (1 objek / 3×3 / baris / semua) — bukan langsung hapus 1 objek
+        s.openBulkClear(it.cell);
         break;
       case 'expand':
         if (FENCE_LEVELS[s.farm.fenceLevel].upgradeCost === null) {
@@ -677,6 +899,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       case 'ride_motor':
       case 'ride_home':
         s.rideMotor();
+        break;
+      case 'talk_paktani':
+        s.talkToPakTani();
         break;
       case 'kiosk_toggle':
         s.toggleKiosk();
@@ -751,13 +976,18 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       return;
     }
     const now = Date.now();
+    const raining = isRainy(s.progress.weather.current);
     const farm = replaceObject(s.farm, cell, (o) => ({
       ...o,
-      crop: { cropId, plantedAt: now, bonusSec: 0, isWatered: false, wateredAt: now },
+      crop: { cropId, plantedAt: now, bonusSec: 0, isWatered: raining, wateredAt: now },
     }));
     set({
       farm,
-      progress: { ...s.progress, seeds: { ...s.progress.seeds, [cropId]: s.progress.seeds[cropId] - 1 } },
+      progress: {
+        ...s.progress,
+        seeds: { ...s.progress.seeds, [cropId]: s.progress.seeds[cropId] - 1 },
+        quests: bumpQuests(s.progress.quests, 'plant', 1, cropId),
+      },
       seedTargetCell: null,
       plantGesture: null,
       modals: { ...s.modals, seedPicker: false },
@@ -796,7 +1026,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         ? { ...o, crop: { ...o.crop, isWatered: true, wateredAt: now, bonusSec: boost ? Math.max(o.crop.bonusSec, growth - elapsed - 15) : o.crop.bonusSec } }
         : o,
     );
-    set({ farm, progress: { ...s.progress, water: s.progress.water - 1 } });
+    set({ farm, progress: { ...s.progress, water: s.progress.water - 1, quests: bumpQuests(s.progress.quests, 'water', 1) } });
     const wx = obj.x + 0.5;
     const wz = obj.z + 0.5;
     playActionAnim('water', 500);
@@ -821,6 +1051,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         ...s.progress,
         harvest: { ...s.progress.harvest, [cropId]: s.progress.harvest[cropId] + amount },
         today: { ...s.progress.today, harvested: s.progress.today.harvested + amount },
+        quests: bumpQuests(s.progress.quests, 'harvest', amount, cropId),
       },
     });
     const wx = obj.x + 0.5;
@@ -910,15 +1141,18 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const trend = st.progress.marketTrend;
     const today = trend.tomorrow.filter((c) => CROPS[c].unlockLevel <= st.progress.level);
     const todayTrend = today.length > 0 ? today : generateTrends(st.progress.level);
+    const base: PlayerProgress = {
+      ...st.progress,
+      dayCount,
+      kioskOpen: false,
+      today: emptyDailyStats(),
+      marketTrend: { today: todayTrend, tomorrow: generateTrends(st.progress.level, todayTrend) },
+      // cuaca hari baru (hujan deras: tidak di Hari ke-1, tidak 2 hari berturut-turut)
+      weather: planDayWeather(dayCount, st.progress.weather),
+    };
     set({
       farm,
-      progress: {
-        ...st.progress,
-        dayCount,
-        kioskOpen: false,
-        today: emptyDailyStats(),
-        marketTrend: { today: todayTrend, tomorrow: generateTrends(st.progress.level, todayTrend) },
-      },
+      progress: { ...base, ...deliverDaily(base, farm, dayCount) },
       clockMinutes: DAY_START,
       sleeping: false,
       recap: {
@@ -933,6 +1167,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         reason,
       },
     });
+    // hari baru: pekerja memindai ulang pekerjaan (timer berbasis delta, bukan jam → tak pernah "menunggu selamanya")
+    workerRuntime.resetTargets();
     SoundEngine.play('morning');
     void get().saveNow(true);
   },
@@ -944,7 +1180,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     set({ recap: null });
     get().resetInteractionState();
     s.gainExp(recap.bonusExp);
-    get().pushToast(`Selamat pagi! Hari ke-${get().progress.dayCount} dimulai. Cek Riset Pasar untuk tren hari ini.`, 'success');
+    const w = get().progress.weather.current;
+    if (w === 'hujan_deras' || isRainy(w)) get().pushToast(WEATHER_TOAST[w], w === 'hujan_deras' ? 'warning' : 'info');
+    else get().pushToast(`Selamat pagi! Hari ke-${get().progress.dayCount} dimulai. ✉️ Surat tugas dari Pak Tani sudah tiba.`, 'success');
     if (recap.reason === 'sleep') get().tutorialEvent('slept');
   },
 
@@ -971,7 +1209,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       updatedAt: Date.now(),
       wilderness: { ...s.farm.wilderness, clearedCells: [...s.farm.wilderness.clearedCells, cell] },
     };
-    set({ farm, progress: { ...s.progress, coins: s.progress.coins - cost }, selectedObstacle: null });
+    set({ farm, progress: { ...s.progress, coins: s.progress.coins - cost, quests: bumpQuests(s.progress.quests, 'clear', 1) }, selectedObstacle: null });
     const wx = x + 0.5;
     const wz = z + 0.5;
     playActionAnim('chop', 700);
@@ -1031,26 +1269,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       SoundEngine.play('error');
       return;
     }
-    const crop = target.order.cropId;
-    const trending = s.progress.marketTrend.today.includes(crop);
-    const earn = trendPrice(crop, s.progress.marketTrend) * target.order.qty;
-    const now = Date.now();
-    const prevSale = s.progress.today.sales[crop] ?? { qty: 0, coins: 0 };
-    set({
-      progress: {
-        ...s.progress,
-        coins: s.progress.coins + earn,
-        totalSales: s.progress.totalSales + 1,
-        harvest: { ...s.progress.harvest, [crop]: s.progress.harvest[crop] - target.order.qty },
-        today: {
-          ...s.progress.today,
-          coins: s.progress.today.coins + earn,
-          customers: s.progress.today.customers + 1,
-          sales: { ...s.progress.today.sales, [crop]: { qty: prevSale.qty + target.order.qty, coins: prevSale.coins + earn } },
-        },
-      },
-      npcs: s.npcs.map((n) => (n.id === target.id ? { ...n, phase: 'SERVED', phaseStartedAt: now } : n)),
-    });
+    const sale = applySale(s, target, Date.now());
+    const { earn, trending } = sale;
+    set({ progress: sale.progress, npcs: sale.npcs });
     const slot = QUEUE_SLOTS[target.slot];
     playActionAnim('serve', 600);
     emitParticles('coin', slot.x, 1.6, slot.z, 16, 0.4);
@@ -1097,11 +1318,15 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const s = get();
     const now = Date.now();
     const ambient = s.screen === 'MAIN_MENU' || s.mode === 'visit';
-    if (!ambient && (s.location === 'town' || s.traveling)) {
-      // Pemain sedang di Distrik Pasar Kota: antrean di kios kebun disimpan apa adanya.
+    const away = s.location !== 'farm' || s.traveling;
+    const seller = sellerOnDuty(s);
+    if (!ambient && away && !seller) {
+      // Pemain di kota/distrik tanpa Joko: antrean di kios kebun disimpan apa adanya.
       return;
     }
-    const kioskOpen = ambient || kioskIsOpen(s);
+    // Hujan deras (langka): warga tidak keluar rumah — antrean pulang & tak ada pelanggan baru
+    const heavy = !ambient && s.progress.weather.current === 'hujan_deras';
+    const kioskOpen = ambient || (kioskIsOpen(s) && !heavy);
     const canSpawn = ambient || (kioskOpen && totalHarvest(s.progress) > 0);
     let changed = false;
     const next: NpcState[] = [];
@@ -1109,6 +1334,15 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       if (!kioskOpen && n.phase === 'SPAWNING') {
         changed = true;
         continue;
+      }
+      // Hujan deras: yang masih berjalan di jalan langsung berbalik pulang berteduh
+      if (heavy && n.phase === 'WALKING_TO_SLOT') {
+        npcPose(n, now, tapPose);
+        if (Math.abs(tapPose.z - NPC_LANE_Z) < 0.05) {
+          next.push({ ...n, phase: 'LEAVING', phaseStartedAt: now, exitX: n.spawnX, turnX: tapPose.x });
+          changed = true;
+          continue;
+        }
       }
       if (!kioskOpen && n.phase === 'WAITING') {
         next.push({ ...n, phase: 'LEAVING', phaseStartedAt: now });
@@ -1136,7 +1370,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
           const protectedByTutorial = s.tutorial.active;
           if (!protectedByTutorial && waited > NPC_PATIENCE_MS) {
             cur = { ...cur, phase: 'LEAVING', phaseStartedAt: now, unhappy: true };
-            get().pushToast('Seorang pelanggan pergi karena menunggu terlalu lama.', 'warning');
+            if (!away) get().pushToast('Seorang pelanggan pergi karena menunggu terlalu lama.', 'warning');
           }
         }
       }
@@ -1235,12 +1469,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       SoundEngine.play('click');
       return;
     }
+    // Ketuk rintangan di dalam pagar → panel Bersihkan Lahan (paket 1 objek s.d. semua)
     set({ selectedObstacle: cell });
-    SoundEngine.play('click');
-    if (s.settings.controlMode !== 'joystick') {
-      const path = gridOccupancy.findPath(Math.floor(playerRuntime.pos.x), Math.floor(playerRuntime.pos.z), x, z);
-      if (path) setPlayerPath(path);
-    }
+    s.openBulkClear(cell);
   },
 
   tapNpc: (npcId) => {
@@ -1532,8 +1763,15 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     if (!t.active || t.step === 'FINISH_GUIDE') return;
     if (TUTORIAL_EVENT_FOR[t.step] !== evt) return;
     const nextStep = TUTORIAL_ORDER[TUTORIAL_ORDER.indexOf(t.step) + 1];
+    // langkah "Ayo jalan" dimulai dari nol (jarak yang ditempuh selama tur tidak dihitung)
+    if (nextStep === 'MOVE') playerRuntime.traveled = 0;
     set({ tutorial: { ...t, step: nextStep } });
     SoundEngine.play(nextStep === 'FINISH_GUIDE' ? 'harvest' : 'pop');
+  },
+
+  tutorialNext: () => {
+    if (!TOUR_STEPS.includes(get().tutorial.step)) return;
+    get().tutorialEvent('tour_next');
   },
 
   claimTutorialReward: () => {
@@ -1613,6 +1851,14 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       get().pushToast('Pukul 19:00 — Kios TUTUP. Pelanggan pulang, malam pun tiba.', 'info');
       SoundEngine.play('kiosk');
     }
+    const wNow = get().progress.weather;
+    if (wNow.changeAt >= 0 && wNow.next && crossed(wNow.changeAt)) {
+      const cur = get();
+      const nextW = wNow.next;
+      set({ progress: { ...cur.progress, weather: { ...wNow, current: nextW, changeAt: -1, next: null } } });
+      workerRuntime.resetTargets();
+      get().pushToast(WEATHER_TOAST[nextW], 'info');
+    }
     if (wrapped) get().pushToast('Tengah malam! Tidur di rumah untuk menutup hari, atau begadang sampai pagi.', 'info');
     if (crossed(DAY_START)) get().startNewDay('natural', 0);
   },
@@ -1642,6 +1888,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     if (ups.length > 0) {
       SoundEngine.play('levelup');
       emitParticles('sparkle', playerRuntime.pos.x, 1.6, playerRuntime.pos.z, 24, 0.7);
+      sendInviteIfEligible(get, set, 700);
     }
   },
 
@@ -1659,6 +1906,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     }
     const open = !s.progress.kioskOpen;
     set({ progress: { ...s.progress, kioskOpen: open } });
+    // Pemain menutup kios sendiri → Joko tidak membukanya lagi sampai esok pagi
+    workerRuntime.sellerHoldDay = open ? -1 : s.progress.dayCount;
     SoundEngine.play('kiosk');
     if (open) {
       s.pushToast(
@@ -1669,6 +1918,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   },
 
   openResearch: () => {
+    set({ researchSeenDay: get().progress.dayCount });
     get().openModal('research');
     get().tutorialEvent('research_opened');
   },
@@ -1700,34 +1950,54 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   rideMotor: () => {
     const s = get();
     if (s.traveling || s.mode !== 'play' || s.sleeping) return;
+    // Di kebun: pilih tujuan (Pasar Kota / Distrik Pak Tani). Di kota/distrik: langsung pulang.
+    if (s.location === 'farm') {
+      s.openModal('fastTravel');
+      return;
+    }
+    s.departTo('farm');
+  },
+
+  departTo: (to) => {
+    const s = get();
+    if (s.traveling || s.mode !== 'play' || s.sleeping) return;
     const from = s.location;
-    const to: GameLocation = from === 'farm' ? 'town' : 'farm';
+    if (from === to || (from !== 'farm' && to !== 'farm')) return;
+    if (to === 'district' && !districtUnlocked(s.progress)) {
+      s.pushToast(`Distrik Pertanian Pak Tani terbuka di Lv. ${DISTRICT_UNLOCK_LEVEL}.`, 'warning');
+      SoundEngine.play('error');
+      return;
+    }
     get().resetInteractionState();
     playerRuntime.path = [];
-    set({ traveling: true, travelTo: to, interaction: null, plantGesture: null, modals: closedModals() });
+    set({ traveling: true, travelTo: to, interaction: null, plantGesture: null, modals: closedModals(), workerTut: 'off' });
     SoundEngine.play('motor');
-    beginTravel(from, from === 'farm' ? FARM_DEPART_PATH : TOWN_DEPART_PATH, 280, 900);
-    window.setTimeout(() => set({ travelOverlay: true }), 1050);
+    // Semua tujuan ada di sebelah KIRI kebun: berangkat ke -X, pulang masuk dari -X
+    const depart = from === 'farm' ? FARM_DEPART_PATH : from === 'town' ? TOWN_DEPART_PATH : DISTRICT_DEPART_PATH;
+    const arrive = to === 'farm' ? FARM_ARRIVE_PATH : to === 'town' ? TOWN_ARRIVE_PATH : DISTRICT_ARRIVE_PATH;
+    // Motor santai: naik (0,35 dtk) → melaju pelan lalu stabil (ease-in, 2,1 dtk) → layar transisi
+    // → di tujuan meluncur masuk & melambat halus (ease-out, 2,3 dtk) sampai berhenti di parkiran → turun.
+    beginTravel(from, depart, TRAVEL_MOUNT_MS, TRAVEL_DEPART_MS, 'in');
+    window.setTimeout(() => set({ travelOverlay: true }), TRAVEL_OVERLAY_AT);
     window.setTimeout(() => {
-      // Antrean pelanggan kios TIDAK dihapus saat ke kota; saat pulang, yang masih berjalan dianggap sudah antre.
+      // Antrean pelanggan kios TIDAK dihapus saat pergi; saat pulang (tanpa Joko) yang masih berjalan dianggap sudah antre.
       const cur = get();
       set({
         location: to,
-        npcs: to === 'farm' ? resumeQueue(cur.npcs, Date.now()) : cur.npcs,
+        npcs: to === 'farm' && !sellerOnDuty(cur) ? resumeQueue(cur.npcs, Date.now()) : cur.npcs,
         selectedObstacle: null,
       });
-      const arrive = to === 'town' ? TOWN_ARRIVE_PATH : FARM_ARRIVE_PATH;
       teleportPlayer(arrive[0][0], arrive[0][1]);
       cameraRuntime.snap = true;
-      beginTravel(to, arrive, 420, 850);
-      travelRuntime.mountAt = performance.now() + 420;
-    }, 1400);
-    window.setTimeout(() => set({ travelOverlay: false }), 1750);
+      beginTravel(to, arrive, TRAVEL_ARRIVE_DELAY_MS, TRAVEL_ARRIVE_MS, 'out');
+      travelRuntime.mountAt = performance.now() + TRAVEL_ARRIVE_DELAY_MS;
+    }, TRAVEL_SWITCH_AT);
+    window.setTimeout(() => set({ travelOverlay: false }), TRAVEL_SWITCH_AT + TRAVEL_ARRIVE_DELAY_MS);
     window.setTimeout(() => {
       travelRuntime.active = false;
-      const spot = to === 'town' ? TOWN_DISMOUNT : FARM_DISMOUNT;
+      const spot = to === 'town' ? TOWN_DISMOUNT : to === 'district' ? DISTRICT_DISMOUNT : FARM_DISMOUNT;
       teleportPlayer(spot.x, spot.z);
-      // turun menghadap tujuan: kebun (utara, -Z) atau deretan toko kota (utara, -Z)
+      // turun menghadap tujuan: kebun / deretan toko / Balai Tani (semuanya di utara, -Z)
       playerRuntime.facing = Math.PI;
       set({ traveling: false, travelTo: null });
       get().resetInteractionState();
@@ -1735,11 +2005,18 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       if (to === 'town') {
         get().pushToast('Selamat datang di Distrik Pasar Kota! Toko Benih ada di ujung kiri.', 'success');
         get().tutorialEvent('arrived_town');
+      } else if (to === 'district') {
+        const cur = get();
+        const first = !cur.progress.flags.workerTutorialDone;
+        set({ progress: { ...cur.progress, flags: { ...cur.progress.flags, districtVisited: true } }, workerTut: first ? 'welcome' : 'off' });
+        get().pushToast(first ? 'Selamat datang di Distrik Pertanian Pak Tani!' : 'Kembali ke Balai Tani Pak Tani. Bicara dengannya untuk merekrut pekerja.', 'success');
       } else {
+        // pulang ke kebun: pekerja memindai ulang pekerjaan dari nol (tidak ada target/timer sisa)
+        workerRuntime.resetTargets();
         get().pushToast('Sampai di kebun. Selamat bertani!', 'info');
         get().tutorialEvent('returned_home');
       }
-    }, 2750);
+    }, TRAVEL_DONE_AT);
   },
 
   talkToShop: (index) => {
@@ -1752,6 +2029,274 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     window.setTimeout(() => {
       if (get().chat?.id === id) set({ chat: null });
     }, 4200);
+  },
+
+  // ==========================================================================
+  // v1.6 — Cuaca
+  // ==========================================================================
+  /** Hujan (gerimis/hujan/hujan deras): SELURUH tanaman kebun otomatis tersiram */
+  weatherTick: () => {
+    const s = get();
+    if (s.screen !== 'PLAYING' || !isRainy(s.progress.weather.current)) return;
+    const now = Date.now();
+    let changed = 0;
+    const gridObjects = s.farm.gridObjects.map((o) => {
+      if (!o.crop || o.crop.isWatered || cropProgress(o.crop, now) >= 1) return o;
+      changed += 1;
+      return { ...o, crop: { ...o.crop, isWatered: true, wateredAt: now } };
+    });
+    if (changed === 0) return;
+    set({ farm: { ...s.farm, gridObjects, updatedAt: now } });
+    if (s.tutorial.active && s.tutorial.step === 'INTERACTIVE_WATER') {
+      get().pushToast('Hujan menyiram tanamanmu! Langkah siram selesai.', 'success');
+      get().tutorialEvent('watered');
+    }
+  },
+
+  // ==========================================================================
+  // v1.6 — Kotak Surat & Daily Quest
+  // ==========================================================================
+  openMailbox: () => {
+    const s = get();
+    const first = s.progress.mail.find((m) => !m.read) ?? s.progress.mail[0] ?? null;
+    set({ mailOpenId: first?.id ?? null });
+    s.openModal('mail');
+    if (first) get().readMail(first.id);
+  },
+
+  readMail: (id) => {
+    const s = get();
+    const m = s.progress.mail.find((x) => x.id === id);
+    if (!m) return;
+    const progress = m.read ? s.progress : { ...s.progress, mail: s.progress.mail.map((x) => (x.id === id ? { ...x, read: true } : x)) };
+    set({ mailOpenId: id, progress });
+    // Membaca surat harian = menerima 3 tugas hari ini
+    if (m.kind === 'daily' && progress.quests && progress.quests.day === m.day && !progress.quests.accepted) get().acceptDailyQuests();
+  },
+
+  acceptDailyQuests: () => {
+    const s = get();
+    const q = s.progress.quests;
+    if (!q || q.accepted) return;
+    set({ progress: { ...s.progress, quests: { ...q, accepted: true } } });
+    SoundEngine.play('pop');
+    get().pushToast('📋 3 tugas hari ini tercatat di Papan Tugas. Semangat!', 'success');
+  },
+
+  claimQuest: (id) => {
+    const s = get();
+    const q = s.progress.quests;
+    const item = q?.list.find((x) => x.id === id);
+    if (!q || !item || item.claimed || !questDone(item)) return;
+    set({
+      progress: { ...s.progress, coins: s.progress.coins + item.rewardCoins, quests: { ...q, list: q.list.map((x) => (x.id === id ? { ...x, claimed: true } : x)) } },
+    });
+    SoundEngine.play('coin');
+    emitParticles('coin', playerRuntime.pos.x, 1.8, playerRuntime.pos.z, 12, 0.5);
+    get().gainExp(item.rewardExp);
+    get().pushToast(`Hadiah tugas: +${item.rewardCoins} Koin & +${item.rewardExp} EXP!`, 'success');
+  },
+
+  claimQuestBonus: () => {
+    const s = get();
+    const q = s.progress.quests;
+    if (!q || q.bonusClaimed || !q.list.every((x) => x.claimed)) return;
+    set({ progress: { ...s.progress, coins: s.progress.coins + QUEST_BONUS.coins, quests: { ...q, bonusClaimed: true } } });
+    SoundEngine.play('levelup');
+    emitParticles('sparkle', playerRuntime.pos.x, 1.8, playerRuntime.pos.z, 24, 0.7);
+    get().gainExp(QUEST_BONUS.exp);
+    get().pushToast(`Semua tugas hari ini beres! Bonus +${QUEST_BONUS.coins} Koin & +${QUEST_BONUS.exp} EXP 🎉`, 'success');
+  },
+
+  // ==========================================================================
+  // v1.6 — Bersihkan Lahan Massal (diskon borongan)
+  // ==========================================================================
+  openBulkClear: (cell) => {
+    const s = get();
+    if (s.screen !== 'PLAYING' || s.mode !== 'play' || s.location !== 'farm' || s.sleeping) return;
+    set({ bulkClearCell: cell });
+    s.openModal('bulkClear');
+  },
+
+  executeBulkClear: (id) => {
+    const s = get();
+    if (s.mode !== 'play' || s.location !== 'farm') return;
+    const opt = computeClearOptions(s.farm, s.bulkClearCell ?? -1, playerRuntime.pos.x, playerRuntime.pos.z).find((o) => o.id === id);
+    const inside = obstaclesInsideFence(s.farm);
+    const cells = opt ? opt.cells.filter((c) => inside.has(c)) : [];
+    if (!opt || cells.length === 0) {
+      s.pushToast('Tidak ada rintangan untuk paket ini.', 'info');
+      SoundEngine.play('click');
+      return;
+    }
+    if (s.progress.coins < opt.price) {
+      s.pushToast(`Koin kurang! Paket ini butuh ${opt.price.toLocaleString('id-ID')} Koin.`, 'warning');
+      SoundEngine.play('error');
+      return;
+    }
+    const now = Date.now();
+    // 1 batch: koin, wilderness, quest → GridOccupancy & mesh rintangan dibangun ulang SEKALI
+    set({
+      farm: { ...s.farm, updatedAt: now, wilderness: { ...s.farm.wilderness, clearedCells: [...s.farm.wilderness.clearedCells, ...cells] } },
+      progress: { ...s.progress, coins: s.progress.coins - opt.price, quests: bumpQuests(s.progress.quests, 'clear', cells.length) },
+      selectedObstacle: null,
+      bulkClearCell: null,
+      modals: { ...s.modals, bulkClear: false },
+    });
+    get().resetInteractionState();
+    const step = Math.max(1, Math.ceil(cells.length / 14));
+    const kinds = getActiveObstacles(s.farm.wilderness);
+    for (let i = 0; i < cells.length; i += step) {
+      const c = cells[i];
+      const rock = kinds.get(c) === 'rock';
+      emitParticles(rock ? 'debris' : 'wood', cellX(c) + 0.5, 0.6, cellZ(c) + 0.5, cells.length > 6 ? 8 : 16, 0.5);
+      emitParticles(rock ? 'dust' : 'leaf', cellX(c) + 0.5, 0.9, cellZ(c) + 0.5, cells.length > 6 ? 5 : 12, 0.6);
+    }
+    playActionAnim('chop', 700);
+    SoundEngine.play('break');
+    cameraRuntime.shake = Math.min(0.55, 0.25 + cells.length * 0.01);
+    const px = playerRuntime.pos.x;
+    const pz = playerRuntime.pos.z;
+    get().addFloatingText(`-${opt.price.toLocaleString('id-ID')} Koin · ${cells.length} rintangan bersih!`, px, pz, '#B5651D', 1.9);
+    get().gainExp(Math.max(EXP_REWARD.clear, Math.round(EXP_REWARD.clear * cells.length * (1 - opt.discount))), px, pz);
+    get().pushToast(
+      `Lahan bersih! ${describeCounts(opt.counts)} disingkirkan${opt.base > opt.price ? ` — hemat ${(opt.base - opt.price).toLocaleString('id-ID')} Koin` : ''}.`,
+      'success',
+    );
+  },
+
+  // ==========================================================================
+  // v1.6 — Distrik Pak Tani & Pekerja Permanen
+  // ==========================================================================
+  talkToPakTani: () => {
+    const s = get();
+    if (s.location !== 'district') return;
+    SoundEngine.play('pop');
+    if (s.workerTut === 'welcome' || s.workerTut === 'talk') set({ workerTut: 'hire', workerTutCard: 0 });
+    s.openModal('hireWorker');
+  },
+
+  setWorkerTut: (step) => {
+    const s = get();
+    if (step === 'off') {
+      // Lewati / selesai → tidak muncul lagi di kunjungan berikutnya
+      set({
+        workerTut: 'off',
+        workerTutCard: 0,
+        progress: s.progress.flags.workerTutorialDone ? s.progress : { ...s.progress, flags: { ...s.progress.flags, workerTutorialDone: true } },
+      });
+      return;
+    }
+    set({ workerTut: step, workerTutCard: 0 });
+  },
+
+  setHudPop: (pop) => {
+    if (get().hudPop === pop) return;
+    set({ hudPop: pop });
+    if (pop) SoundEngine.play('click');
+  },
+
+  nextWorkerTutCard: () => {
+    const s = get();
+    if (s.workerTut !== 'hire') return;
+    SoundEngine.play('click');
+    set({ workerTutCard: Math.min(3, s.workerTutCard + 1) });
+  },
+
+  hireWorker: (role) => {
+    const s = get();
+    const def = WORKERS[role];
+    if (s.progress.workers[role].hired || !districtUnlocked(s.progress)) return;
+    if (s.progress.coins < def.cost) {
+      s.pushToast(`Koin kurang! Merekrut ${def.name} butuh ${def.cost.toLocaleString('id-ID')} Koin.`, 'warning');
+      SoundEngine.play('error');
+      return;
+    }
+    set({
+      progress: {
+        ...s.progress,
+        coins: s.progress.coins - def.cost,
+        workers: { ...s.progress.workers, [role]: { hired: true, active: true } },
+        flags: { ...s.progress.flags, workerTutorialDone: true },
+      },
+      workerTut: s.workerTut === 'off' ? 'off' : 'hired',
+      workerTutCard: 0,
+      // saat mini-tutorial: tutup panel agar pesan Pak Tani tampil
+      modals: s.workerTut === 'off' ? s.modals : { ...s.modals, hireWorker: false },
+    });
+    workerRuntime.place(role, WORKER_HOME_SPOTS[role].x, WORKER_HOME_SPOTS[role].z);
+    SoundEngine.play('levelup');
+    emitParticles('sparkle', playerRuntime.pos.x, 1.8, playerRuntime.pos.z, 20, 0.6);
+    s.pushToast(`${def.name} si ${def.title} resmi bergabung! Ia langsung menuju kebunmu.`, 'success');
+    void get().saveNow(true);
+  },
+
+  setWorkerActive: (role, active) => {
+    const s = get();
+    if (!s.progress.workers[role].hired) return;
+    set({ progress: { ...s.progress, workers: { ...s.progress.workers, [role]: { ...s.progress.workers[role], active } } } });
+    SoundEngine.play('click');
+  },
+
+  setWorkerSeedPref: (pref) => {
+    const s = get();
+    set({ progress: { ...s.progress, workerSeedPref: pref } });
+    SoundEngine.play('click');
+  },
+
+  workerPlant: (cell, cropId) => {
+    const s = get();
+    const obj = objectMapOf(s.farm.gridObjects).get(cell);
+    if (!obj || obj.type !== 'soil' || obj.crop || s.progress.seeds[cropId] <= 0) return false;
+    if (!isInsideFence(FENCE_LEVELS[s.farm.fenceLevel].bounds, obj.x, obj.z)) return false;
+    const now = Date.now();
+    const raining = isRainy(s.progress.weather.current);
+    set({
+      farm: replaceObject(s.farm, cell, (o) => ({ ...o, crop: { cropId, plantedAt: now, bonusSec: 0, isWatered: raining, wateredAt: now } })),
+      progress: { ...s.progress, seeds: { ...s.progress.seeds, [cropId]: s.progress.seeds[cropId] - 1 } },
+    });
+    if (s.location === 'farm' && s.mode !== 'visit') {
+      emitParticles('dirt', obj.x + 0.5, 0.2, obj.z + 0.5, 8, 0.3);
+      emitParticles('leaf', obj.x + 0.5, 0.3, obj.z + 0.5, 3, 0.25);
+    }
+    return true;
+  },
+
+  workerWater: (cell) => {
+    const s = get();
+    const obj = objectMapOf(s.farm.gridObjects).get(cell);
+    const now = Date.now();
+    if (!obj?.crop || obj.crop.isWatered || cropProgress(obj.crop, now) >= 1) return false;
+    set({ farm: replaceObject(s.farm, cell, (o) => (o.crop ? { ...o, crop: { ...o.crop, isWatered: true, wateredAt: now } } : o)) });
+    if (s.location === 'farm' && s.mode !== 'visit') emitParticles('water', obj.x + 0.5, 0.7, obj.z + 0.5, 12, 0.35);
+    return true;
+  },
+
+  workerServe: () => {
+    const s = get();
+    const target = s.npcs.find((n) => n.phase === 'WAITING' && s.progress.harvest[n.order.cropId] >= n.order.qty);
+    if (!target) return false;
+    const sale = applySale(s, target, Date.now());
+    set({ progress: sale.progress, npcs: sale.npcs });
+    const slot = QUEUE_SLOTS[target.slot];
+    const here = s.location === 'farm' && s.mode !== 'visit';
+    if (here) {
+      emitParticles('coin', slot.x, 1.6, slot.z, 12, 0.4);
+      SoundEngine.play('coin');
+      get().addFloatingText(`Joko: +${sale.earn} Koin${sale.trending ? ' · Tren!' : ''}`, slot.x, slot.z, '#E0A100', 2.3);
+    }
+    get().gainExp(sale.trending ? EXP_REWARD.serveTrend : EXP_REWARD.serve);
+    return true;
+  },
+
+  workerOpenKiosk: () => {
+    const s = get();
+    if (s.progress.kioskOpen || !isKioskHours(s.clockMinutes)) return;
+    set({ progress: { ...s.progress, kioskOpen: true } });
+    if (s.location === 'farm' && s.mode !== 'visit') {
+      SoundEngine.play('kiosk');
+      get().pushToast('Joko membuka kios. Pelanggan segera berdatangan!', 'success');
+    }
   },
 
   // ==========================================================================
@@ -1782,11 +2327,12 @@ let lastGridFarm: FarmData | null = null;
 let lastGridLocation: GameLocation = 'farm';
 const syncGrid = (s: GameStore) => {
   const loc: GameLocation = s.screen === 'PLAYING' ? s.location : 'farm';
-  if (loc === 'town') {
-    if (lastGridLocation !== 'town') {
-      lastGridLocation = 'town';
+  if (loc === 'town' || loc === 'district') {
+    if (lastGridLocation !== loc) {
+      lastGridLocation = loc;
       lastGridFarm = null;
-      gridOccupancy.rebuildTown();
+      if (loc === 'town') gridOccupancy.rebuildTown();
+      else gridOccupancy.rebuildDistrict();
     }
     return;
   }
@@ -1812,3 +2358,23 @@ useGameStore.subscribe((s, prev) => {
     if (cur.screen === 'PLAYING') void FarmApiService.saveFarm(buildSave(cur));
   }, 1500);
 });
+
+// ============================================================================
+// Quest selesai → toast ajakan klaim (satu tempat untuk semua sumber progres)
+// ============================================================================
+useGameStore.subscribe((s, prev) => {
+  const q = s.progress.quests;
+  const pq = prev.progress.quests;
+  if (!q || !pq || q === pq || q.day !== pq.day || s.screen !== 'PLAYING') return;
+  for (const item of q.list) {
+    const before = pq.list.find((x) => x.id === item.id);
+    if (before && !questDone(before) && questDone(item)) {
+      SoundEngine.play('pop');
+      s.pushToast(`📋 Tugas selesai: ${questText(item)}! Klaim hadiahnya di Papan Tugas.`, 'success');
+    }
+  }
+});
+
+/** dipakai UI untuk menampilkan nama cuaca */
+export const weatherLabel = (s: Pick<GameStore, 'progress'>): string => WEATHER_INFO[s.progress.weather.current].label;
+

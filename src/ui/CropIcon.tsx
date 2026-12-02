@@ -1,82 +1,11 @@
-import type { CropId, DecorItemId } from '../types/game';
+import type { DecorItemId } from '../types/game';
 
 // Ikon SVG buatan sendiri — konsisten di Android & iOS (tanpa emoji)
 const STROKE = '#7C4A21';
 
-export const CropIcon = ({ crop, size = 32 }: { crop: CropId; size?: number }) => {
-  const body = (() => {
-    switch (crop) {
-      case 'wortel':
-        return (
-          <>
-            <path d="M30 11 l-2 7 M34 13 l-5 6 M38 18 l-8 3" stroke="#3E9B3A" strokeWidth="3.5" strokeLinecap="round" />
-            <path d="M29 18 C35 22 33 28 29 32 L13 42 C10 43.5 7.5 41 9 38 L19 22 C22 17 26 16 29 18Z" fill="#FF8A1F" stroke={STROKE} strokeWidth="2" />
-            <path d="M18 30 l4 2 M22 25 l3 2 M15 36 l3 1.5" stroke="#D96A12" strokeWidth="2" strokeLinecap="round" />
-          </>
-        );
-      case 'tomat':
-        return (
-          <>
-            <circle cx="24" cy="27" r="14" fill="#E8372C" stroke={STROKE} strokeWidth="2" />
-            <path d="M24 12 l3 5 5-1 -3 4 4 3 -6 0 -3 4 -3-4 -6 0 4-3 -3-4 5 1z" fill="#3E9B3A" />
-            <ellipse cx="18" cy="24" rx="3.2" ry="2" fill="#FFFFFF" opacity=".55" />
-          </>
-        );
-      case 'kubis':
-        return (
-          <>
-            <circle cx="24" cy="26" r="15" fill="#9BD770" stroke={STROKE} strokeWidth="2" />
-            <path d="M24 12 C17 20 17 32 24 40 M24 12 C31 20 31 32 24 40 M10 24 C17 29 31 29 38 24" stroke="#5EA84A" strokeWidth="2" fill="none" />
-            <circle cx="24" cy="26" r="6" fill="#D4F0AE" />
-          </>
-        );
-      case 'semangka':
-        return (
-          <g transform="translate(0 6)">
-            <path d="M6 14 A18 18 0 0 0 42 14 Z" fill="#2F8F4E" stroke={STROKE} strokeWidth="2" />
-            <path d="M9.5 14 A14.5 14.5 0 0 0 38.5 14 Z" fill="#E8F5C8" />
-            <path d="M12 14 A12 12 0 0 0 36 14 Z" fill="#F0525A" />
-            <ellipse cx="18" cy="19" rx="1.3" ry="2" fill="#2B1B10" />
-            <ellipse cx="24" cy="22" rx="1.3" ry="2" fill="#2B1B10" />
-            <ellipse cx="30" cy="19" rx="1.3" ry="2" fill="#2B1B10" />
-          </g>
-        );
-      case 'buah_naga':
-        return (
-          <>
-            <path d="M15 22 l-6 -3 M33 22 l6 -3 M14 32 l-6 1 M34 32 l6 1 M24 12 l0 -6 M19 14 l-3 -5 M29 14 l3 -5" stroke="#8BC34A" strokeWidth="3" strokeLinecap="round" />
-            <ellipse cx="24" cy="27" rx="12" ry="15" fill="#E91E63" stroke={STROKE} strokeWidth="2" />
-            <path d="M18 22 l3 3 M28 30 l3 3 M20 34 l2 3 M27 19 l2 3" stroke="#B5124B" strokeWidth="2" strokeLinecap="round" />
-          </>
-        );
-      case 'mangga':
-        return (
-          <>
-            <path d="M14 30 C10 18 22 10 32 14 C42 18 40 34 30 39 C22 43 16 38 14 30Z" fill="#FFB300" stroke={STROKE} strokeWidth="2" />
-            <path d="M33 18 C34 26 32 33 26 37" stroke="#FF7043" strokeWidth="4" fill="none" opacity=".45" strokeLinecap="round" />
-            <path d="M28 13 C30 7 36 6 41 8 C37 12 33 14 28 13Z" fill="#3E9B3A" />
-          </>
-        );
-      case 'kelapa':
-      default:
-        return (
-          <>
-            <circle cx="24" cy="26" r="15" fill="#7A5A2E" stroke="#4E3418" strokeWidth="2" />
-            <path d="M12 21 C17 15 31 15 36 21" stroke="#A47C4A" strokeWidth="3" fill="none" strokeLinecap="round" />
-            <circle cx="20" cy="24" r="2.3" fill="#3B2612" />
-            <circle cx="28" cy="24" r="2.3" fill="#3B2612" />
-            <circle cx="24" cy="30" r="2.3" fill="#3B2612" />
-            <path d="M24 11 C26 6 32 5 35 7" stroke="#3E9B3A" strokeWidth="3" fill="none" strokeLinecap="round" />
-          </>
-        );
-    }
-  })();
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      {body}
-    </svg>
-  );
-};
+// Ikon komoditas: SATU sumber di src/data/cropIcons.tsx (versi lama tidak punya kasus 'jeruk' & 'apel'
+// sehingga keduanya jatuh ke ikon kelapa). Semua pemakai mengimpor dari sini → otomatis ikon baru.
+export { CropIcon } from '../data/cropIcons';
 
 export const CoinIcon = ({ size = 20 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">

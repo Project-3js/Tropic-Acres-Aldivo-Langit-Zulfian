@@ -18,6 +18,10 @@ import { FarmGround, SceneEnvironment } from './SceneEnvironment';
 import { ShiftingFence } from './ShiftingFence';
 import { FarmSpriteLabels } from './SpriteLabels';
 import { TownScene } from './TownScene';
+import { FarmWorkers } from './FarmWorkers';
+import { PakTaniDistrictScene } from './PakTaniDistrictScene';
+import { Umbrellas } from './Umbrellas';
+import { WeatherEffects3D } from './WeatherEffects3D';
 import { TutorialArrow3D, TutorialCompassArrow } from './TutorialArrow3D';
 
 
@@ -51,6 +55,7 @@ const FarmScene = memo(() => {
       <FarmStructures farmName={farmName} canopyColorHex={canopy} fenceLevel={fenceLevel} />
       <CropsAndObstacles gridObjects={gridObjects} wilderness={wilderness} fenceLevel={fenceLevel} showDecorTools={decorTools} />
       <MarketNPCs />
+      <FarmWorkers />
       <Motorbike scene="farm" x={FARM_MOTOR.x} z={FARM_MOTOR.z} heading={FARM_MOTOR_HEADING} />
       {pakTani && <PakTani />}
       <FarmSpriteLabels />
@@ -69,7 +74,20 @@ const TownGroup = memo(() => {
 });
 TownGroup.displayName = 'TownGroup';
 
-/** Canvas tunggal — tidak pernah di-unmount; Kebun ↔ Pasar Kota cukup menukar grup */
+/** Distrik Pertanian Pak Tani — grup di Canvas yang sama; dipasang setelah terbuka (Lv. 5) */
+const DistrictGroup = memo(() => {
+  const unlocked = useGameStore((s) => s.progress.level >= 5 || s.location === 'district');
+  const visible = useGameStore((s) => s.screen === 'PLAYING' && s.location === 'district');
+  if (!unlocked) return null;
+  return (
+    <group visible={visible}>
+      <PakTaniDistrictScene />
+    </group>
+  );
+});
+DistrictGroup.displayName = 'DistrictGroup';
+
+/** Canvas tunggal — tidak pernah di-unmount; Kebun ↔ Pasar Kota ↔ Distrik Pak Tani cukup menukar grup */
 export const GameWorld = () => {
   const quality = useGameStore((s) => s.settings.quality);
   useEffect(() => {
@@ -101,11 +119,14 @@ export const GameWorld = () => {
       <ProjectorBinder />
       <FarmScene />
       <TownGroup />
+      <DistrictGroup />
       <PlayerCharacter />
       <BlobShadows />
       <TutorialArrow3D />
       <TutorialCompassArrow />
       <ParticleSystem />
+      <Umbrellas />
+      <WeatherEffects3D />
       <PerfMonitor />
     </Canvas>
   );

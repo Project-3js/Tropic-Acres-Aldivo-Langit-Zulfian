@@ -2,7 +2,7 @@ import { useFrameTask } from '../systems/FrameBus';
 
 import { useRef } from 'react';
 import * as THREE from 'three';
-import { BED_WORLD, CROP_ORDER, FARM_MOTOR, HOUSE_DOOR_WORLD, TOWN_MOTOR, TOWN_SHOPS, TOWN_SHOP_FRONT_Z, isKioskHours } from '../data/catalog';
+import { BED_WORLD, CROP_ORDER, DISTRICT_MOTOR, DISTRICT_PAKTANI, FARM_MOTOR, HOUSE_DOOR_WORLD, TOWN_MOTOR, TOWN_SHOPS, TOWN_SHOP_FRONT_Z, isKioskHours } from '../data/catalog';
 import { useGameStore, type GameStore } from '../store/useGameStore';
 import { cropProgress } from '../systems/CropMath';
 import { playerRuntime } from '../systems/runtime';
@@ -22,8 +22,15 @@ const RING_MAT = new THREE.MeshBasicMaterial({ color: '#FFC83D', transparent: tr
 const SEED_SHOP = TOWN_SHOPS[0];
 
 export const computeTutorialTarget = (st: GameStore): TutorialTarget | null => {
+  if (st.screen !== 'PLAYING' || st.mode !== 'play' || st.traveling || st.sleeping || st.recap) return null;
+  // Mini-tutorial Distrik Pak Tani: panah memantul di atas kepala Pak Tani
+  if (st.location === 'district') {
+    if (st.workerTut === 'talk') return { x: DISTRICT_PAKTANI.x, y: 2.75, z: DISTRICT_PAKTANI.z };
+    if (st.tutorial.active && st.tutorial.step !== 'FINISH_GUIDE') return { x: DISTRICT_MOTOR.x, y: 1.6, z: DISTRICT_MOTOR.z };
+    return null;
+  }
   const t = st.tutorial;
-  if (!t.active || t.step === 'FINISH_GUIDE' || st.screen !== 'PLAYING' || st.mode !== 'play' || st.traveling || st.sleeping || st.recap) return null;
+  if (!t.active || t.step === 'FINISH_GUIDE') return null;
   const now = Date.now();
   const inTown = st.location === 'town';
   const soils = inTown ? [] : st.farm.gridObjects.filter((o) => o.type === 'soil');
@@ -79,7 +86,8 @@ const refreshTarget = (time: number): void => {
   }
 };
 
-const useTutorialVisible = () => useGameStore((s) => s.tutorial.active && s.tutorial.step !== 'FINISH_GUIDE' && s.screen === 'PLAYING');
+const useTutorialVisible = () =>
+  useGameStore((s) => s.screen === 'PLAYING' && ((s.tutorial.active && s.tutorial.step !== 'FINISH_GUIDE') || (s.location === 'district' && s.workerTut === 'talk')));
 
 /** Lapis 1: panah memantul di atas target + cincin cahaya di tanah */
 export const TutorialArrow3D = () => {

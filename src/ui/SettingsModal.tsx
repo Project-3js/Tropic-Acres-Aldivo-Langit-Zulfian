@@ -129,7 +129,7 @@ export const SettingsModal = () => {
             ]}
           />
           <p className="setting-hint">
-            <Hand size={13} className="inline -mt-0.5" /> Di komputer: WASD untuk jalan, Spasi untuk aksi, Q/E putar kamera.
+            <Hand size={13} className="inline -mt-0.5" /> Di komputer: WASD untuk jalan, Spasi untuk aksi, klik-tahan-geser untuk melihat peta, C untuk fokus ke karakter.
           </p>
         </div>
       </div>
