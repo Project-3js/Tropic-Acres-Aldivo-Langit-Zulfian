@@ -14,6 +14,8 @@ import { playerRuntime } from '../systems/runtime';
 import { travelPose, travelRuntime, type TravelPose } from '../systems/Travel';
 import { BLOB_GEO, BLOB_MAT, NO_RAYCAST } from './AssetRegistry';
 import { townWalkers } from './TownScene';
+import { chickenRuntime } from './FarmLife';
+import { petRuntime } from '../systems/PetRuntime';
 
 // Semua bayangan blob dinamis & bangunan dalam 1 InstancedMesh (1 draw call), pengganti shadow map.
 const MAX = 32;
@@ -70,9 +72,19 @@ export const BlobShadows = () => {
         put(DISTRICT_CANDIDATE_SPOTS[i].x, 0.04, DISTRICT_CANDIDATE_SPOTS[i].z, 0.72, 0.72);
       }
     } else if (!town) {
-      put(17, 0.03, 24.2, 5.6, 5.4);
-      put(23.5, 0.05, 35.1, 3.6, 2.6);
+      // bayangan rumah & kios ikut membesar sesuai tier bangunan (v1.8)
+      const af = st.screen === 'MAIN_MENU' ? st.menuFarm : st.mode === 'visit' && st.visitFarm ? st.visitFarm : st.farm;
+      put(17, 0.03, 24.4, af.houseTier === 3 ? 6.4 : af.houseTier === 2 ? 6.0 : 5.6, af.houseTier === 1 ? 5.4 : 6.0);
+      put(23.5, 0.05, 35.1, af.kioskTier === 1 ? 3.6 : 4.2, af.kioskTier === 1 ? 2.6 : 2.9);
       motor('farm', FARM_MOTOR.x, FARM_MOTOR.z, FARM_MOTOR_HEADING);
+      // v1.9: Kandang Ayam, ayam & hewan peliharaan
+      if (af.coopBuilt) {
+        put(20, 0.03, 22.75, 2.0, 1.6);
+        const hens = chickenRuntime.list;
+        for (let i = 0; i < hens.length; i++) put(hens[i].x, 0.035, hens[i].z, 0.34, 0.34);
+      }
+      if (petRuntime.active) put(petRuntime.x, 0.04, petRuntime.z, 0.46, 0.66, petRuntime.facing);
+      if (petRuntime.guestVisible) put(18.35, 0.04, 27.15, 0.5, 0.6, 0);
       const now = Date.now();
       const npcs = st.npcs;
       for (let i = 0; i < npcs.length; i++) {

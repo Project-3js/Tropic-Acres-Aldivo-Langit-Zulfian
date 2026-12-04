@@ -120,6 +120,41 @@ export const DecorIcon = ({ item, size = 40 }: { item: DecorItemId; size?: numbe
             ))}
           </>
         );
+      // ---- v1.9 dekorasi eksklusif Pencapaian
+      case 'trophy_gold':
+        return (
+          <>
+            <rect x="12" y="38" width="24" height="6" rx="1.5" fill="#7C4A21" />
+            <rect x="15" y="33" width="18" height="6" rx="1.5" fill="#9A5F2E" />
+            <path d="M21 33 h6 l-1-6 h-4z" fill="#C98A00" />
+            <path d="M13 8 h22 c0 10-4 17-11 18 c-7-1-11-8-11-18z" fill="#F2B705" stroke="#B45309" strokeWidth="1.8" />
+            <path d="M13 11 c-6 0-6 9 1 9 M35 11 c6 0 6 9-1 9" stroke="#C98A00" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+            <path d="M24 11 l1.8 3.8 4.2.5-3.1 2.9.8 4.1-3.7-2.1-3.7 2.1.8-4.1-3.1-2.9 4.2-.5z" fill="#FFF3B0" />
+          </>
+        );
+      case 'golden_statue':
+        return (
+          <>
+            <rect x="12" y="38" width="24" height="6" rx="1.5" fill="#8E9095" />
+            <rect x="15" y="33" width="18" height="6" rx="1.5" fill="#B8BCC0" />
+            <path d="M20 14 l-3-9 5 5 2-8 2 8 5-5-3 9z" fill="#7CB342" stroke="#33691E" strokeWidth="1.2" strokeLinejoin="round" />
+            <ellipse cx="24" cy="23.5" rx="8" ry="10" fill="#F2B705" stroke="#B45309" strokeWidth="1.8" />
+            <path d="M18 19 l12 9 M18 27 l12-9 M20 15.5 l9 15 M28 15.5 l-9 15" stroke="#C98A00" strokeWidth="1.2" />
+            <ellipse cx="21" cy="19" rx="2" ry="3" fill="#FFF3B0" opacity="0.8" />
+          </>
+        );
+      case 'mini_fountain':
+        return (
+          <>
+            <ellipse cx="24" cy="38" rx="19" ry="6" fill="#B8AE9F" stroke="#7C6F5E" strokeWidth="1.6" />
+            <ellipse cx="24" cy="36.5" rx="15" ry="3.6" fill="#3EC5E8" />
+            <rect x="21.5" y="20" width="5" height="16" fill="#D9D2C3" stroke="#9E978A" strokeWidth="1.2" />
+            <ellipse cx="24" cy="20" rx="9" ry="3" fill="#CFC6B8" stroke="#9E978A" strokeWidth="1.4" />
+            <ellipse cx="24" cy="19.4" rx="6.5" ry="1.8" fill="#7FE3F7" />
+            <path d="M24 16 c-6-8-11-2-13 6 M24 16 c6-8 11-2 13 6" stroke="#3EC5E8" strokeWidth="2" fill="none" strokeLinecap="round" />
+            <circle cx="24" cy="12" r="2.6" fill="#FF7043" />
+          </>
+        );
       case 'coconut_cart':
       default:
         return (

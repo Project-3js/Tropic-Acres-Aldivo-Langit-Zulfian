@@ -1,6 +1,7 @@
 import { Canvas, useThree } from '@react-three/fiber';
 import { memo, useEffect } from 'react';
 import { FARM_MOTOR, FARM_MOTOR_HEADING } from '../data/catalog';
+import { DISTRICT_OPEN_LEVEL } from '../data/workers';
 import { selectActiveFarm, useGameStore } from '../store/useGameStore';
 import { screenProjector } from '../systems/ScreenProject';
 import { prewarmCropGeometries } from './AssetRegistry';
@@ -19,6 +20,8 @@ import { ShiftingFence } from './ShiftingFence';
 import { FarmSpriteLabels } from './SpriteLabels';
 import { TownScene } from './TownScene';
 import { FarmWorkers } from './FarmWorkers';
+import { CoopLife, MarketDayBunting } from './FarmLife';
+import { FarmPet } from './FarmPet';
 import { PakTaniDistrictScene } from './PakTaniDistrictScene';
 import { Umbrellas } from './Umbrellas';
 import { WeatherEffects3D } from './WeatherEffects3D';
@@ -29,11 +32,21 @@ import { TutorialArrow3D, TutorialCompassArrow } from './TutorialArrow3D';
 const ProjectorBinder = () => {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const scene = useThree((s) => s.scene);
   useEffect(() => {
     screenProjector.camera = camera;
     screenProjector.width = size.width;
     screenProjector.height = size.height;
   }, [camera, size]);
+  // hook debug (mode pengembangan saja) untuk uji otomatis: inspeksi mesh rumah/kios/payung
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as unknown as { __TA?: Record<string, unknown> };
+    if (w.__TA) {
+      w.__TA.scene = scene;
+      w.__TA.camera = camera;
+    }
+  }, [scene, camera]);
   return null;
 };
 
@@ -46,16 +59,22 @@ const FarmScene = memo(() => {
   const farmId = useGameStore((s) => selectActiveFarm(s).farmId);
   const farmName = useGameStore((s) => selectActiveFarm(s).farmName);
   const canopy = useGameStore((s) => selectActiveFarm(s).marketZone.canopyColorHex);
+  const houseTier = useGameStore((s) => selectActiveFarm(s).houseTier);
+  const kioskTier = useGameStore((s) => selectActiveFarm(s).kioskTier);
+  const coopBuilt = useGameStore((s) => selectActiveFarm(s).coopBuilt);
   const decorTools = useGameStore((s) => s.screen === 'PLAYING' && s.mode === 'decor');
   const pakTani = useGameStore((s) => s.screen === 'PLAYING' && s.mode === 'play' && s.tutorial.active);
   return (
     <group visible={visible}>
       <FarmGround fenceLevel={fenceLevel} decor={decorTools} />
       <ShiftingFence fenceLevel={fenceLevel} farmId={farmId} />
-      <FarmStructures farmName={farmName} canopyColorHex={canopy} fenceLevel={fenceLevel} />
+      <FarmStructures farmName={farmName} canopyColorHex={canopy} fenceLevel={fenceLevel} houseTier={houseTier} kioskTier={kioskTier} coopBuilt={coopBuilt} />
       <CropsAndObstacles gridObjects={gridObjects} wilderness={wilderness} fenceLevel={fenceLevel} showDecorTools={decorTools} />
       <MarketNPCs />
       <FarmWorkers />
+      <CoopLife />
+      <FarmPet />
+      <MarketDayBunting />
       <Motorbike scene="farm" x={FARM_MOTOR.x} z={FARM_MOTOR.z} heading={FARM_MOTOR_HEADING} />
       {pakTani && <PakTani />}
       <FarmSpriteLabels />
@@ -74,9 +93,9 @@ const TownGroup = memo(() => {
 });
 TownGroup.displayName = 'TownGroup';
 
-/** Distrik Pertanian Pak Tani — grup di Canvas yang sama; dipasang setelah terbuka (Lv. 5) */
+/** Distrik Pertanian Pak Tani — grup di Canvas yang sama; dipasang setelah terbuka (v1.9: Lv. 3) */
 const DistrictGroup = memo(() => {
-  const unlocked = useGameStore((s) => s.progress.level >= 5 || s.location === 'district');
+  const unlocked = useGameStore((s) => s.progress.level >= DISTRICT_OPEN_LEVEL || s.location === 'district');
   const visible = useGameStore((s) => s.screen === 'PLAYING' && s.location === 'district');
   if (!unlocked) return null;
   return (

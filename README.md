@@ -333,3 +333,142 @@ Semua ≤ 65 draw call.
 
 ### Performa (diukur, kualitas Sedang)
 Main Menu ±40–43 · Kebun 40–55 · Kota 20–22 · Distrik 21–22 draw call (target ≤ 65). Tanpa `backdrop-blur`, tanpa `<Html>` drei, tanpa `setState` di `useFrame`.
+
+## Versi 1.8 — Gelombang 1: Input Anti-Keyboard, Upgrade Rumah & Kios, Rina si Pemanen & Latih Pekerja
+
+### Kolom ketik aman dari keyboard HP landscape
+- `src/ui/useMobileKeyboard.ts` memantau `window.visualViewport` (resize/scroll) + `pointer: coarse` + layar pendek (≤ 520 px) dan mendeteksi keyboard virtual terbuka/tertutup.
+- `src/ui/SmartTextInput.tsx`: di HP, kolom di dalam modal menjadi pemicu; begitu disentuh, fokus pindah **sinkron** (masih di dalam gestur sentuh → keyboard pasti muncul) ke **Floating Input Bar** 1 baris di paling atas layar (`position: fixed; top: 6px; left/right: 8px; z-index: 99999`, krem `#FFF8E7`, border cokelat tegas): label kolom, kotak ketik, penghitung karakter, dan tombol hijau **Selesai / OK** (atau **Simpan**). Nilai tersinkron real-time dengan state modal (satu sumber nilai). Enter = konfirmasi + `blur()`. Keyboard disembunyikan (tombol kembali Android) atau ketuk di luar → bar tertutup, nilai tetap. Di iOS posisi bar mengikuti `visualViewport.offsetTop`.
+- Dipakai di semua kolom ketik: **Permainan Baru** (nama kebun), **Mode Dekor › Kios & Nama** (ganti nama kebun — OK langsung menyimpan), **Kunjungi Kebun** (kode kebun teman). Desktop/tablet tetap memakai kolom biasa.
+
+### Upgrade Bangunan (Bengkel Pasar Kota → tab "Upgrade Bangunan")
+| | Tier 2 | Tier 3 |
+|---|---|---|
+| **Rumah** | Rumah Asri — 1.200 Koin, Lv. 4: atap toska rapi + cerobong bata, teras kayu lebih luas, jendela berbingkai & daun jendela, pot bunga. **Keranjang +20, +15 EXP tiap bangun tidur** | Vila Tropis — 3.000 Koin, Lv. 7: atap tropis bertingkat (tumpang) + mustaka, beranda berpagar, aksen batu alam, lampu teras menyala malam. **Keranjang +50, +40 EXP tiap bangun tidur, gerak +20% di sekitar rumah** |
+| **Kios** | Kios Buah Lebar — 1.500 Koin, Lv. 4: lebih lebar, peti buah lebih penuh, papan nama berbingkai, lampu kios. **4 slot antrean, +10% harga jual** | Pasar Mini Tropis — 3.500 Koin, Lv. 7: tenda ganda berhias (ikut warna tema Mode Dekor), rak bertingkat, untaian lampu hangat malam. **5 slot antrean, +25% harga jual** |
+- Semua model memakai geometri gabungan + vertex color (`MeshLambertMaterial`); tier hanya menukar geometri yang dipanggang → **jumlah draw call sama** di setiap tier. Kaca lampu teras/kios digabung ke geometri kaca kebun (1 draw call, menyala malam).
+- Efek **cutaway** tetap: struktur mesh rumah identik di semua tier (statis, pintu, cangkang, 4 dinding + atap pudar); atap teras ikut memudar sehingga interior selalu terlihat.
+- Tier ikut tersimpan di data kebun (`houseTier`, `kioskTier`) → teman yang membuka kode kebunmu melihat bangunanmu yang sudah di-upgrade. Kebun komunitas memamerkan Tier 2–3.
+- **Keranjang Panen** kini berkapasitas: `40 + 10 × Level + bonus Rumah`. Saat penuh, tombol aksi berubah "Keranjang · Penuh, jual dulu" dan pill Keranjang memerah (panen terakhir boleh sedikit melebihi kapasitas agar hasil tidak terbuang).
+- Slot antrean ke-4 & ke-5 berjajar lurus di kanan kios (±1,9 unit); balon pesanan bertingkat sesuai kedalaman layar sehingga 5 balon tidak saling menimpa.
+- Batas level naik ke **Lv. 8** (EXP 1.400 / 2.000 / 2.800). Save lama yang EXP-nya sudah melewati batas Lv. 5 lama langsung naik level saat dimuat (lengkap dengan hadiah koin & modal Naik Level).
+
+### Rina si Pekerja Pemanen (Lv. 7) & Latih Pekerja
+- **Rina** (baju kuning, selempang & kerudung merah, keranjang panen di punggung) menunggu di Balai Pak Tani (label "Terbuka di Lv. 7"). Saat Lv. 7 (atau save lama Lv. 7+), Pak Tani mengirim **surat pemberitahuan**. Rekrut sekali bayar **950 Koin**.
+- Di kebun ia memindai tanaman matang terdekat, berjalan & memanen ±1 tanaman tiap **2,2 dtk** (akumulator delta). Hasil multi-yield langsung masuk keranjang, teks melayang "Rina: +3 Tomat" + suara lembut, **+EXP**, dan **dihitung untuk Tugas Harian panen**. Keranjang penuh → "⏸️ Keranjang penuh (jual dulu di kios)". Gerimis/hujan biasa → tetap memanen **berpayung**; hujan deras → berteduh di teras.
+- **Latih Pekerja (Upgrade Kecepatan)** — tab baru di Balai Pak Tani untuk pekerja yang sudah direkrut: Lv. 2 = 600 Koin (**+35%**), Lv. 3 = 1.400 Koin (**+75%**) — mempercepat langkah DAN semua jeda/durasi aksi (`workerRuntime[role].speed` dikalikan ke akumulator delta).
+- **Kelola Pekerja** menampilkan Rina, badge ⚡ Lv. 1/2/3, toggle Aktif/Istirahat, dan status real-time.
+
+### Migrasi save
+Save lama otomatis mendapat `houseTier: 1`, `kioskTier: 1`, `speedLevel: 1` untuk semua pekerja, Rina belum direkrut, dan `harvesterInviteSent: false` (→ surat Rina terkirim bila sudah Lv. 7+). Tidak ada progres yang direset.
+
+### Performa (diukur, SwiftShader, kualitas Sedang)
+Main Menu 34–38 · Kebun (tutorial) 32 · Kebun 4 pekerja + gerimis 41–47 · Kebun terberat (4 pekerja, 5 pelanggan, gerimis, Tier 3, malam, kamera paling jauh) **55–56** (sebelumnya 66–67; chunk hutan diperbesar: rintangan 10→14, hutan luar 14→22 unit) · Kota 20–21 · Distrik 23–24 draw call. Rumah/Kios Tier 1–3 tidak menambah draw call. Tanpa `backdrop-blur`, tanpa `<Html>` drei, tanpa `setState` di `useFrame`.
+
+## Versi 1.9 — Gelombang 2: Panen Emas & Pupuk, VIP & Hari Pasar Raya, Buku Panen & Pencapaian, Hewan & Kandang Ayam
+
+Top HUD **tidak bertambah tombol** (tetap 1 baris). Buku Panen & Pencapaian menjadi tab di modal Tugas 📋; Toko Pupuk, adopsi hewan, dan Kandang Ayam ada di Balai Pak Tani (Distrik Pertanian). Distrik Pertanian kini bisa dikunjungi mulai **Lv. 3** (rekrut pekerja tetap Lv. 5; mini-tutorial rekrut hanya muncul saat sudah Lv. 5).
+
+### Panen Emas & Pupuk
+- Saat tanaman matang: peluang **10%** menjadi **Tanaman Emas** (**45%** bila diberi Pupuk Emas). Angka acak `goldRoll` disimpan saat tanam (save lama: diturunkan stabil dari waktu tanam) → tidak bisa "di-reroll".
+- Visual: tint keemasan per instance di BatchedMesh tanaman (warna instance > 1 → bercahaya, bukan menggelap) + cincin cahaya emas berdenyut (1 InstancedMesh, tersembunyi bila tidak ada) + kilau partikel emas ringan dari pool partikel bersama. Semua via ref di frame task.
+- Hasil emas dicatat terpisah di `goldenHarvest[cropId]` (bagian dari stok biasa), badge **✨** di Keranjang, teks "+X Wortel Emas ✨", dan **otomatis dipakai lebih dulu** saat melayani dengan harga **2,5×**.
+- **Toko Pupuk** (Balai Tani): Pupuk Subur 35 Koin (tumbuh **+45%**), Pupuk Emas 80 Koin (tumbuh **+25%** & peluang emas 45%). Tombol kecil **Pupuk** muncul di atas tombol Benih hanya bila punya stok — 1 ketuk menabur ke tanaman tumbuh yang ditunjuk/terdekat (partikel hijau/emas); chip ⇄ untuk ganti jenis. Efek pupuk ikut dilipat saat ganti hari.
+
+### Pelanggan VIP & Hari Pasar Raya
+- Mulai **Hari ke-3** (kios buka, bukan hujan deras) peluang **20%** pelanggan VIP (maks. 1 sekaligus): **Chef Restoran** (topi koki putih, celemek, syal merah) atau **Turis Tropis** (kacamata hitam, topi pantai, kemeja bunga) — tetap berpayung saat hujan.
+- Pesanan borongan **2 jenis** berbeda (termasuk Telur Segar). Balon CanvasTexture khusus: bingkai emas tebal `#F59E0B`, badge **⭐ VIP**, dua ikon + jumlah, centang hijau bila stok cukup. Bayar **1,8× harga dasar total** + **25 EXP** bonus + fanfare & partikel emas. **Joko** juga bisa melayani VIP.
+- **Hari Pasar Raya** (setiap hari kelipatan 7): surat "🎪 Hari Pasar Raya Tiba!", toast meriah, badge kecil **🎪 Pasar Raya** di pil jam/cuaca (ketuk → info), untaian bendera di kios & gerbang (1 mesh gabungan, berkibar lewat shader + uniform waktu). Pelanggan datang **40% lebih sering**, peluang VIP **35%**, dan **semua penjualan kios +25%** (menumpuk dengan tren ×1,5 & bonus Kios Tier 2/3).
+
+### Buku Panen & Pencapaian (tab di modal Tugas 📋)
+- Tab **Quest Harian · Buku Panen · Pencapaian**. Buku Panen: 9 komoditas + Telur Ayam, status terkunci/terbuka, total dipanen seumur permainan, badge **✨ Pernah Panen Emas**, harga dasar.
+- 10 Pencapaian: Petani Pemula (25× panen, +150) · Tangan Emas (Panen Emas pertama, +250 + **Piala Panen Emas**) · Pengusaha Kios (30 pelanggan, +300) · Favorit VIP (5 VIP, +500 + **Patung Nanas Emas**) · Bos Pertanian (4 pekerja, +600) · Arsitek Kebun (Rumah & Kios Tier 3, +1.000 + **Air Mancur Mini Tropis**) · Sultan Tropis (total 10.000 Koin, +800) · Penakluk Pasar Raya (+300) · Kolektor Buah (9 jenis, +1.000) · Sahabat Hewan (hewan + kandang, +300).
+- Pencapaian baru selesai → toast ajakan klaim (menunggu toast lain selesai) + badge hijau di tombol 📋. Dekorasi eksklusif dipasang **gratis** di Mode Dekor (1 buah masing-masing), low-poly gabungan (ikut 1 mesh dekorasi).
+
+### Hewan Peliharaan & Kandang Ayam
+- **Adopsi** (Lv. 3): Kucing Oren 350 Koin atau Anjing Shiba Tropis 450 Koin, nama lewat SmartTextInput (bisa diganti). Model low-poly: mengikuti pemain 2–3 petak, ekor bergoyang, duduk saat pemain diam, menunggu di teras saat pemain di dalam rumah, berteduh di teras saat hujan deras. Tombol aksi **"Elus [Nama]"**: hati melayang, suara ceria, **+10 EXP (1× sehari)** & langkah **+10% selama 2 menit**.
+- **Kandang Ayam** (Lv. 4, 500 Koin): otomatis berdiri di samping kanan rumah (sel 19–20 × 22–25, antara rumah & sumur; tidak mengganggu petak tanam). Dipanggang ke mesh properti kebun (0 draw call tambahan). 3 ayam low-poly (1 InstancedMesh) berjalan & mematuk, berteduh di kolong saat malam/hujan deras. Tiap pagi **2–4 telur** (menumpuk maks. 12), ikon telur melayang di atas kandang; aksi **"Ambil Telur"** memasukkan ke keranjang & Buku Panen. Pelanggan/VIP bisa memesan **Telur Segar** (45 Koin/butir); ikon telur SVG + Canvas memakai sumber path yang sama.
+
+### Migrasi save
+Save lama mendapat `goldenHarvest` nol, `eggs: 0`, pupuk `{0, 0}`, tanpa hewan/kandang (`coopBuilt: false`), statistik baru (`coinsEarned` = koin saat ini), pencapaian & dekorasi eksklusif kosong. Save Lv. 3+ otomatis menerima surat Balai Tani. Tidak ada progres yang direset.
+
+### Performa (diukur, SwiftShader 800×360, kualitas Sedang)
+Main Menu 36 · Kebun + Kandang Ayam + hewan + Hari Pasar Raya 35–36 · Kebun terberat (4 pekerja, gerimis, Pasar Raya, Tier 3, kandang + 3 ayam + ikon telur, hewan, 12 Tanaman Emas, VIP, dekorasi eksklusif, kamera paling jauh) **53–58** · Kota 14–15 · Distrik 13 draw call. Tambahan Gelombang 2 paling banyak +6 draw call (ayam 1, ikon telur 1, hewan 2, bendera 1, cincin emas 1) dan hanya saat fiturnya aktif; kandang dipanggang ke properti kebun, dekorasi eksklusif ke mesh dekorasi. Tetap tanpa `backdrop-blur`, tanpa `<Html>` drei, tanpa `setState` di `useFrame`.
+
+### Uji otomatis
+`e2e_v19` 102/102 (Panen Emas & Pupuk, VIP & Pasar Raya, Buku Panen & Pencapaian, Hewan & Kandang, migrasi, layout HP 800×360, draw call, guardrail kode) + regresi v1.8 65/65 · v1.7 71/71 · v1.6 70/70 · v1.5 84/84 · v1.0 46/46.
+
+## Versi 1.10 — Kunjungan Online (Supabase) dengan fallback offline
+
+"Kunjungi Kebun" kini bisa memuat **kebun pemain sungguhan** dari Supabase, tanpa login. Bila `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` kosong atau perangkat offline, game berjalan persis seperti sebelumnya (3 Kebun Contoh NPC + kode offline `TA1:…`), tanpa request jaringan dan tanpa error.
+
+### Menyalakan mode online (± 5 menit)
+1. Buat proyek di [supabase.com](https://supabase.com) (paket gratis cukup).
+2. Supabase → **SQL Editor** → New query → tempel seluruh isi `supabase/schema.sql` → **Run** (aman dijalankan ulang).
+3. Supabase → **Project Settings → API**: salin *Project URL* dan *anon public key*.
+4. Salin `.env.example` menjadi `.env` di folder proyek, isi kedua nilai, lalu jalankan ulang `npm run dev`.
+5. **Vercel / Capacitor:** variabel `VITE_*` dibaca saat *build*. Isi juga di Vercel → Project → Settings → Environment Variables, lalu deploy ulang (`npx vercel --prod`); untuk APK/IPA, build ulang setelah `.env` terisi.
+
+### Cara kerja
+- **Identitas tanpa login:** tiap kebun punya kode pendek publik `TA-XXXX` (tanpa O/0/I/1) dan `ownerToken` (UUID acak) di save `localStorage`. Save lama otomatis dibuatkan keduanya. Token tidak pernah ikut snapshot publik.
+- **Sinkronisasi otomatis (throttle ≥ 20 detik, dilewati bila snapshot tidak berubah):** sesudah tidur/ganti hari, sesudah keluar Mode Dekor, saat membuka game (save lama), dan tombol manual **"Sinkronkan Online"**. Kode bentrok dengan pemain lain → kode baru dibuat otomatis.
+- **Snapshot** (jsonb): petak + tanaman, Tier Rumah/Kios, warna tenda, batas pagar, dekorasi (termasuk piala/patung/air mancur eksklusif), Kandang Ayam, hewan peliharaan, 3 buah unggulan, level & hari.
+- **Modal Kunjungi Kebun:** tab **🌐 Kebun Pemain Online** (kartu *Kode Kebunmu* + Salin Kode + status "Terakhir disinkronkan: …", kolom cari nama/kode lewat SmartTextInput, Refresh, daftar nama · kode · level · ❤️ · ikon buah · waktu aktif) dan **🏡 Kebun Contoh (NPC)** (3 kebun NPC + kode `TA1:…`). Mengetik `TA-XXXX` di kolom mana pun langsung berkunjung.
+- **Saat berkunjung:** layout 3D memuat versi **terbaru** teman (termasuk hewannya duduk di teras). **Beri Like ❤️** (1× per hari per kebun) menambah `likes_count` di server; **Bantu Siram 💧** (1× per hari per kebun) mencatat interaksi dan memberi **+20 Koin & +10 EXP**.
+- **Pemilik kebun:** saat membuka game & tiap pagi, kunjungan yang belum diklaim diambil (ditandai `claimed`), Like lokal diperbarui, 3 tanaman kering disiram per bantuan (maks. 9), dan surat **"💌 Kunjungan Teman!"** masuk ke Kotak Surat.
+
+### Keamanan database (`supabase/schema.sql`)
+- RLS aktif di `farms` & `farm_interactions`; klien **tidak** punya akses langsung ke kedua tabel.
+- Baca kebun lewat view `farms_public` (tanpa `owner_token`, hanya SELECT).
+- Tulis hanya lewat RPC: `upsert_farm` (wajib `owner_token` cocok, validasi kode/nama/ukuran snapshot ≤ 200 KB, rem 5 dtk), `send_farm_interaction` (anti-dobel 20 jam per pengunjung, tidak bisa ke kebun sendiri, maks. 300 antrean), `claim_farm_interactions` (wajib token pemilik, bersihkan arsip > 30 hari).
+- `increment_farm_likes` hanya dipanggil dari dalam `send_farm_interaction` (eksekusi langsung oleh anon dicabut) agar Like tidak bisa di-spam.
+- Skema diuji di PostgreSQL 16 dengan role `anon` ala Supabase: 23/23 skenario (hak akses, RLS, anti-dobel, klaim, tabrakan kode) lulus.
+
+### Performa
+Semua request asinkron di luar render loop 3D (tidak ada polling; klaim hanya saat buka game & pagi hari). `@supabase/supabase-js` dimuat lazy (chunk terpisah) hanya bila env terisi; timeout request 10 detik.
+
+## Versi 1.11 — Progressive Feature Discovery, Spotlight Highlight & Mini-Tutorial Kontekstual
+
+Pemain tidak lagi melewatkan fitur. Setiap fitur yang terbuka diperkenalkan **tepat saat relevan**, satu per satu, lewat sorotan (spotlight) dan mini-tutorial singkat yang mengikuti lokasi & level **aktual** di kode.
+
+### Arsitektur
+- **State terpusat (store):** `progress.seenFeatureGuides` (tersimpan di save), `activeFeatureGuide` (id, langkah, cuplikan progres, surat pemicu), `featureGuideQueue`, dan `uiTabs` (tab modal Balai/Bengkel/Tugas/Kunjungi yang kini bisa dibaca panduan).
+- **`systems/FeatureGuides.ts` (sutradara):** `setInterval` 0,5 dtk + `store.subscribe` — **tidak** di dalam `useFrame`. Panduan hanya tampil bila tutorial utama selesai, layar PLAYING, tidak naik motor/tidur/rekap/naik level, mini-tutorial Distrik tidak berjalan, dan tidak ada modal lain (kecuali langkah itu memang di dalam modal tsb.). Antrean urut prioritas, satu aktif, jeda ≥ 2,5 dtk antar panduan, ≥ 4 dtk setelah memuat game, dan menunggu toast yang sedang tampil selesai.
+- **Langkah pintar:** tiap langkah punya syarat selesai, mundur otomatis bila modalnya ditutup / pemain pindah peta, dan terlewati otomatis bila pemain sudah berada di tujuan. Mini-tutorial selesai sendiri begitu pemain mencoba fiturnya (upgrade, rekrut, adopsi, beli kandang/pupuk, latih).
+- **Mail-First Spotlight:** surat fitur Pak Tani (dan surat kunjungan teman pertama) menyalakan cincin + panah memantul di tombol ✉️ dengan label *"📩 Surat Fitur Baru dari Pak Tani! Ketuk untuk baca"*. Kotak surat langsung membuka surat itu, dan di bawahnya ada tombol **"Tunjukkan Caranya"** (mini-tutorial) atau **"Siap, Mengerti!"** (sorotan singkat). Surat lama tetap bisa memutar ulang panduannya.
+- **`ui/SpotlightOverlay.tsx`:** cincin berdenyut (border + box-shadow, tanpa `backdrop-blur`) pada elemen `data-guide-id`, label panah kontras tinggi yang otomatis membalik atas/bawah & bergeser agar tak terpotong, kartu info ringkas ≤ 280 px yang memilih sisi layar paling kosong (tidak menutupi target/label/tombol aksi), toast menyingkir ke sisi lain kartu. Posisi dari `getBoundingClientRect` lewat rAF (tulis DOM hanya bila berubah). Lapisan `pointer-events: none` — target tetap bisa diketuk; selalu ada **Mengerti** atau **Lewati**.
+- **Panah 3D** (Motor, Bengkel, Pak Tani, kandang, hewan yang bergerak, VIP, Tanaman Emas, pohon/batu terdekat) memakai panah tutorial & kompas yang sama lewat `guideRuntime` (dibaca per frame tanpa React).
+- **Panduan Fitur** (Jeda → *Panduan Fitur*, atau Cara Bermain → *Panduan Fitur*): 13 fitur dengan status *Terbuka* / *Terkunci di Lv. X*, ringkasan 1 kalimat, dan **Lihat Petunjuk** untuk memutar ulang kapan saja (fitur yang sudah dipakai memutar panduan lanjutannya, mis. Elus hewan).
+
+### Audit lokasi & level (tanpa jalan buntu)
+Upgrade Karakter → Bengkel & Pelatihan Tani, Distrik Pasar Kota (upgrade Lv. 2 butuh Level 2) · Upgrade Bangunan → tab Bengkel, Tier 2 Lv. 4 · Hewan & Toko Pupuk → Balai Tani, Distrik Pertanian (terbuka **Lv. 3**, sama dengan level adopsi & pupuk) · Kandang Ayam Lv. 4 · Rekrut pekerja Lv. 5 · Rina & Latih Lv. 7. Surat Balai v1.9 (Lv. 3) digantikan surat panduan *"Adopsi Sahabat Kebun!"* agar tidak dobel.
+
+### Migrasi save
+Save lama mendapat `guideVersion: 1`; fitur yang **jelas sudah dipakai** (upgrade > Lv. 1, Tier 2, hewan, kandang, pekerja, Rina/latih, penjualan Pasar Raya, pencapaian diklaim, VIP dilayani, Panen Emas, kode online terkonfirmasi) ditandai selesai, sisanya masuk antrean dan tampil satu per satu. Surat undangan/Pasar Raya/kunjungan lama otomatis diberi `guide`.
+
+| guideId | Pemicu (level / kondisi) | Tipe |
+|---|---|---|
+| `guide_char_upgrade` | Lv. 2 (syarat upgrade Lv. 2) → surat → Motor → Pasar Kota → Bengkel | Mini-Tutorial |
+| `guide_building_upgrade` | Lv. 4 → surat → Bengkel → tab Upgrade Bangunan | Mini-Tutorial |
+| `guide_pet` | Lv. 3 → surat → Distrik Pertanian → Balai → Hewan & Kandang | Mini-Tutorial |
+| `guide_pet_followup` | Sudah adopsi & di kebun, belum dielus hari ini | Mini-Tutorial (lanjutan) |
+| `guide_chicken_coop` | Lv. 4 → surat → Balai → kartu Kandang Ayam | Mini-Tutorial |
+| `guide_chicken_coop_followup` | Kandang terpasang & di kebun | Mini-Tutorial (lanjutan) |
+| `guide_fertilizer_golden` | Lv. 3: pertama membuka Balai, atau setelah panduan hewan | Mini-Tutorial |
+| `guide_fertilizer_followup` | Punya stok pupuk & di kebun | Mini-Tutorial (lanjutan) |
+| `guide_workers_lv5` | Lv. 5 → surat undangan → Balai → kartu rekrut | Mini-Tutorial |
+| `guide_workers_followup` | Sudah merekrut & di kebun → panel Kelola Pekerja | Mini-Tutorial (lanjutan) |
+| `guide_harvester_and_speed_lv7` | Lv. 7 → surat Rina → kartu Rina → tab Latih | Mini-Tutorial |
+| `highlight_bulk_clear` | Pertama memperluas pagar, atau dekat pohon/batu setelah Hari ke-2 | Quick Highlight |
+| `highlight_vip_customer` | VIP pertama menunggu di antrean (Hari ke-3+) | Quick Highlight |
+| `highlight_grand_market` | Hari Pasar Raya pertama (hari ke-7) → surat → lencana 🎪 | Quick Highlight |
+| `highlight_almanac_achievements` | Hari ke-2 atau pencapaian pertama siap diklaim | Quick Highlight |
+| `highlight_online_visit` | Lv. 2 atau pertama membuka Kunjungi | Quick Highlight |
+| `highlight_first_golden_crop` | Tanaman Emas pertama matang / dipanen | Quick Highlight |
+| `highlight_friend_visit_mail` | Surat kunjungan teman online pertama | Quick Highlight |
+
+### Performa
+Tidak ada mesh/draw call baru (panah 3D memakai ulang panah tutorial). Overlay murni DOM: rAF hanya membaca `getBoundingClientRect` target & menulis `transform` saat posisinya berubah; sutradara berjalan di interval 0,5 dtk + `subscribe`. Tetap tanpa `backdrop-blur`, tanpa `<Html>` drei, tanpa `setState` di `useFrame`.
+
+### Uji otomatis
+`e2e_v111` 130/130 (guardrail kode, audit level/lokasi, Mail-First Spotlight, alur penuh Upgrade Karakter → Bengkel, Rumah & Kios, Hewan → Toko Pupuk → Elus & Tabur Pupuk, Kandang → Ambil Telur, Rekrut → Kelola Pekerja, Rina → Latih, 6 Quick Highlight, antrean tanpa tumpuk + jeda, Lewati tersimpan, migrasi save v1.10, Panduan Fitur + putar ulang, tata letak 740×360 / 800×360 / 915×412 / 932×430 / 1280×720) + regresi v1.10 50/50 · v1.9 102/102 · v1.8 65/65 · v1.7 71/71 · v1.6 70/70 · v1.5 84/84 · v1.0 46/46.

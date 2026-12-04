@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { ClipboardList, HardHat, Mail } from 'lucide-react';
 import { useEffect } from 'react';
-import { hiredWorkers, questClaimable, unreadMailCount, useGameStore } from '../store/useGameStore';
+import { hiredWorkers, questBadgeCount, unreadMailCount, useGameStore } from '../store/useGameStore';
 import { SoundEngine } from '../systems/SoundEngine';
 
 // ============================================================================
@@ -13,7 +13,8 @@ import { SoundEngine } from '../systems/SoundEngine';
 export const SideRail = () => {
   const mode = useGameStore((s) => s.mode);
   const unread = useGameStore((s) => unreadMailCount(s.progress));
-  const claimable = useGameStore((s) => questClaimable(s.progress));
+  // v1.9: badge = hadiah Tugas Harian + Pencapaian yang siap diklaim
+  const claimable = useGameStore((s) => questBadgeCount(s));
   const pendingAccept = useGameStore((s) => s.progress.quests !== null && !s.progress.quests.accepted);
   const anyHired = useGameStore((s) => hiredWorkers(s.progress).length > 0);
   const openMailbox = useGameStore((s) => s.openMailbox);
@@ -38,6 +39,7 @@ export const SideRail = () => {
         whileTap={{ scale: 0.86 }}
         className="side-btn"
         data-tutorial-target="mail-btn"
+        data-guide-id="mail-btn"
         title={unread > 0 ? `Kotak Surat — ${unread} surat baru` : 'Kotak Surat'}
         aria-label={unread > 0 ? `Kotak Surat, ${unread} surat baru` : 'Kotak Surat'}
         onClick={() => {
@@ -54,8 +56,9 @@ export const SideRail = () => {
         whileTap={{ scale: 0.86 }}
         className="side-btn"
         data-tutorial-target="quest-btn"
-        title={claimable > 0 ? `Papan Tugas — ${claimable} hadiah siap diklaim` : 'Papan Tugas Harian'}
-        aria-label={claimable > 0 ? `Papan Tugas, ${claimable} hadiah siap diklaim` : 'Papan Tugas Harian'}
+        data-guide-id="quest-btn"
+        title={claimable > 0 ? `Papan Tugas — ${claimable} hadiah siap diklaim` : 'Papan Tugas · Buku Panen · Pencapaian'}
+        aria-label={claimable > 0 ? `Papan Tugas, ${claimable} hadiah siap diklaim` : 'Papan Tugas, Buku Panen dan Pencapaian'}
         onClick={() => {
           SoundEngine.unlock();
           openModal('quests');
@@ -77,6 +80,7 @@ export const SideRail = () => {
           title="Kelola Pekerja"
           aria-label="Kelola Pekerja"
           data-tutorial-target="workers-btn"
+          data-guide-id="workers-btn"
           onClick={() => {
             SoundEngine.unlock();
             openModal('workers');

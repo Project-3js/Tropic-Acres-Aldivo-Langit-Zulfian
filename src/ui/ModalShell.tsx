@@ -22,6 +22,7 @@ export const WoodButton = ({
   title,
   pulse = false,
   dataTarget,
+  guideId,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -31,10 +32,13 @@ export const WoodButton = ({
   title?: string;
   pulse?: boolean;
   dataTarget?: string;
+  /** v1.11 — target SpotlightOverlay */
+  guideId?: string;
 }) => (
   <motion.button
     type="button"
     data-tutorial-target={dataTarget}
+    data-guide-id={guideId}
     title={title}
     aria-label={title}
     disabled={disabled}

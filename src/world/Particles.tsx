@@ -37,6 +37,9 @@ const KIND_STYLE: Record<ParticleKind, { colors: string[]; up: [number, number];
   wood: { colors: ['#8B5A2B', '#A66A38', '#6B4A2E'], up: [2.4, 3.8], out: 1.9, gravity: 11, life: [0.5, 0.8], size: [0.07, 0.12] },
   heart: { colors: ['#FF5C8A', '#FF8FAB', '#E63946'], up: [1.0, 1.7], out: 0.6, gravity: -0.4, life: [0.9, 1.2], size: [0.09, 0.13] },
   dust: { colors: ['#E8D3B0', '#F3E6CC', '#D9C29A'], up: [0.5, 1.2], out: 1.0, gravity: 1.5, life: [0.35, 0.55], size: [0.06, 0.11] },
+  // v1.9 — kilau Panen Emas & taburan pupuk
+  gold: { colors: ['#FFD54F', '#FFC107', '#FFF3B0'], up: [0.6, 1.3], out: 0.55, gravity: -0.6, life: [0.7, 1.1], size: [0.05, 0.09] },
+  fert: { colors: ['#7BC96F', '#A5D6A7', '#5D8C3E'], up: [1.2, 2.2], out: 0.9, gravity: 6, life: [0.4, 0.7], size: [0.04, 0.07] },
 };
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);

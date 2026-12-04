@@ -5,7 +5,7 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CROP_ORDER, DECOR_ITEMS, FENCE_LEVELS, TREE_CROPS, cellIndex, cellX, cellZ } from '../data/catalog';
 import { checkPlacementQuick, useGameStore } from '../store/useGameStore';
-import { cropProgress, cropStage } from '../systems/CropMath';
+import { cropProgress, cropStage, isGoldenCandidate } from '../systems/CropMath';
 import { objectMapOf } from '../systems/FarmIndex';
 import { decorRuntime, emitParticles, holdRuntime } from '../systems/runtime';
 import { getActiveObstacles, hash3 } from '../systems/Wilderness';
@@ -35,6 +35,18 @@ const SOIL_WET = new THREE.Color('#6B4423');
 const tmpObj = new THREE.Object3D();
 const tmpColor = new THREE.Color();
 const roundCap = (n: number, step = 8) => Math.max(step, Math.ceil(n / step) * step);
+/** v1.9 — aksen Tanaman Emas: tint vertex-color hangat keemasan + cincin cahaya di tanah */
+// warna instance > 1 (tekstur float) → daun & buah tampak bercahaya keemasan, bukan sekadar lebih gelap
+const GOLD_TINT = new THREE.Color().setRGB(3.2, 1.75, 0.25);
+const WHITE = new THREE.Color('#FFFFFF');
+const HALO_GEO = new THREE.RingGeometry(0.3, 0.5, 14, 1).rotateX(-Math.PI / 2);
+const HALO_MAT = new THREE.MeshBasicMaterial({
+  color: '#FFC107',
+  transparent: true,
+  opacity: 0.7,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
 
 // ----------------------------------------------------------------------------
 // Petak tanah: 1 InstancedMesh. Warna basah berubah halus saat tahan-siram (tanpa setState)
@@ -99,6 +111,8 @@ interface CropSlot {
   tree: boolean;
   yaw: number;
   phase: number;
+  /** v1.9: tanaman ini menjadi Tanaman Emas saat matang */
+  golden: boolean;
 }
 
 interface CropBatch {
@@ -136,6 +150,7 @@ const useCropSlots = (soils: GridObject[]): CropSlot[] =>
         tree: TREE_CROPS.has(o.crop.cropId),
         yaw: hash3(o.x, o.z, 11) * Math.PI * 2,
         phase: hash3(o.x, o.z, 5) * Math.PI * 2,
+        golden: isGoldenCandidate(o.crop),
       });
     }
     return out;
@@ -145,13 +160,43 @@ const useCropSlots = (soils: GridObject[]): CropSlot[] =>
 const cropSparkle = (c: CropSlot, stage: number, t: number, prevStage: Map<string, number>, sparkleAt: Map<string, number>): void => {
   const id = c.obj.id;
   const prev = prevStage.get(id);
-  if (prev !== undefined && stage > prev) emitParticles('sparkle', c.obj.x + 0.5, 0.5, c.obj.z + 0.5, stage === 2 ? 8 : 4, 0.3);
+  const gold = c.golden && stage === 2;
+  if (prev !== undefined && stage > prev) emitParticles(gold ? 'gold' : 'sparkle', c.obj.x + 0.5, 0.5, c.obj.z + 0.5, gold ? 16 : stage === 2 ? 8 : 4, 0.3);
   if (prev !== stage) prevStage.set(id, stage);
   if (stage === 2 && t > (sparkleAt.get(id) ?? 0)) {
-    sparkleAt.set(id, t + 3 + (c.phase % 1.5));
-    emitParticles('sparkle', c.obj.x + 0.5, 0.9, c.obj.z + 0.5, 2, 0.25);
+    // Tanaman Emas berkilau lebih sering (partikel ringan dari pool bersama)
+    sparkleAt.set(id, t + (gold ? 1.4 : 3) + (c.phase % 1.5));
+    emitParticles(gold ? 'gold' : 'sparkle', c.obj.x + 0.5, 0.9, c.obj.z + 0.5, gold ? 3 : 2, 0.25);
   }
 };
+
+const haloMatrix = (c: CropSlot, t: number): THREE.Matrix4 => {
+  const k = 1 + Math.sin(t * 3.2 + c.phase) * 0.12;
+  tmpObj.position.set(c.obj.x + 0.5, 0.17, c.obj.z + 0.5);
+  tmpObj.rotation.set(0, t * 0.6 + c.phase, 0);
+  tmpObj.scale.set(k, 1, k);
+  tmpObj.updateMatrix();
+  return tmpObj.matrix;
+};
+
+/** Cincin cahaya emas di bawah Tanaman Emas matang — 1 InstancedMesh, tersembunyi bila tidak ada */
+const GoldHalos = ({ cap, meshRef }: { cap: number; meshRef: React.MutableRefObject<THREE.InstancedMesh | null> }) => (
+  <instancedMesh
+    key={`halo_${cap}`}
+    ref={(m) => {
+      meshRef.current = m;
+      if (m) {
+        m.count = 0;
+        m.visible = false;
+        m.renderOrder = 2;
+      }
+    }}
+    args={[HALO_GEO, HALO_MAT, cap]}
+    frustumCulled={false}
+    castShadow={false}
+    raycast={NO_RAYCAST}
+  />
+);
 
 const cropMatrix = (c: CropSlot, stage: number, p: number, t: number): THREE.Matrix4 => {
   const s = stage === 0 ? 0.6 + (p / 0.34) * 0.4 : stage === 1 ? 0.65 + ((p - 0.34) / 0.66) * 0.35 : 1 + Math.sin(t * 3 + c.phase) * 0.025;
@@ -200,11 +245,18 @@ const CropLayerBatched = memo(({ soils }: { soils: GridObject[] }) => {
     [batch],
   );
   let treeN = 0;
-  for (const c of crops) if (c.tree) treeN++;
+  let goldN = 0;
+  for (const c of crops) {
+    if (c.tree) treeN++;
+    if (c.golden) goldN++;
+  }
   const treeCap = roundCap(treeN);
+  const goldCap = roundCap(goldN);
   const blobRef = useRef<THREE.InstancedMesh | null>(null);
+  const haloRef = useRef<THREE.InstancedMesh | null>(null);
   const progress = useRef(new Float32Array(0));
   const shownGeo = useRef(new Int32Array(0));
+  const shownGold = useRef(new Int8Array(0));
   const prevStage = useRef(new Map<string, number>());
   const sparkleAt = useRef(new Map<string, number>());
   const timers = useRef({ anim: -1, growth: -1 });
@@ -216,6 +268,7 @@ const CropLayerBatched = memo(({ soils }: { soils: GridObject[] }) => {
     while (ids.length > crops.length) mesh.deleteInstance(ids.pop() as number);
     progress.current = new Float32Array(crops.length);
     shownGeo.current = new Int32Array(crops.length).fill(-1);
+    shownGold.current = new Int8Array(crops.length).fill(-1);
     timers.current.anim = -1;
     timers.current.growth = -1;
     mesh.visible = false; // tampil lagi setelah matriks pertama ditulis
@@ -235,7 +288,10 @@ const CropLayerBatched = memo(({ soils }: { soils: GridObject[] }) => {
       for (let i = 0; i < n; i++) prog[i] = cropProgress(crops[i].obj.crop as NonNullable<GridObject['crop']>, now);
     }
     let blobN = 0;
+    let haloN = 0;
     const blob = blobRef.current;
+    const halo = haloRef.current;
+    const goldShown = shownGold.current;
     for (let i = 0; i < n; i++) {
       const c = crops[i];
       const p = prog[i];
@@ -245,11 +301,22 @@ const CropLayerBatched = memo(({ soils }: { soils: GridObject[] }) => {
         mesh.setGeometryIdAt(ids[i], gid);
         shown[i] = gid;
       }
+      const gold = c.golden && stage === 2 ? 1 : 0;
+      if (goldShown[i] !== gold) {
+        mesh.setColorAt(ids[i], gold ? GOLD_TINT : WHITE);
+        goldShown[i] = gold;
+      }
       mesh.setMatrixAt(ids[i], cropMatrix(c, stage, p, t));
       cropSparkle(c, stage, t, prevStage.current, sparkleAt.current);
       if (blob && stage >= 1 && c.tree && blobN < treeCap) blob.setMatrixAt(blobN++, treeBlobMatrix(c, stage));
+      if (halo && gold && haloN < goldCap) halo.setMatrixAt(haloN++, haloMatrix(c, t));
     }
     mesh.visible = n > 0;
+    if (halo) {
+      halo.count = haloN;
+      halo.visible = haloN > 0;
+      if (haloN > 0) halo.instanceMatrix.needsUpdate = true;
+    }
     if (blob) {
       blob.count = blobN;
       blob.visible = blobN > 0;
@@ -261,6 +328,7 @@ const CropLayerBatched = memo(({ soils }: { soils: GridObject[] }) => {
     <group>
       <primitive object={batch.mesh} />
       {treeN > 0 && <TreeBlobs cap={treeCap} meshRef={blobRef} />}
+      {goldN > 0 && <GoldHalos cap={goldCap} meshRef={haloRef} />}
     </group>
   );
 });
@@ -278,8 +346,14 @@ const CropLayerInstanced = memo(({ soils }: { soils: GridObject[] }) => {
     return [...m.entries()].map(([idx, n]) => ({ idx, cap: roundCap(n) }));
   }, [crops]);
   let treeN = 0;
-  for (const c of crops) if (c.tree) treeN++;
+  let goldN = 0;
+  for (const c of crops) {
+    if (c.tree) treeN++;
+    if (c.golden) goldN++;
+  }
   const treeCap = roundCap(treeN);
+  const goldCap = roundCap(goldN);
+  const haloRef = useRef<THREE.InstancedMesh | null>(null);
   const meshes = useRef<Array<THREE.InstancedMesh | null>>(new Array(CROP_ORDER.length * 3).fill(null));
   const counts = useRef(new Int32Array(CROP_ORDER.length * 3));
   const blobRef = useRef<THREE.InstancedMesh | null>(null);
@@ -305,7 +379,9 @@ const CropLayerInstanced = memo(({ soils }: { soils: GridObject[] }) => {
     const cnt = counts.current;
     cnt.fill(0);
     let blobN = 0;
+    let haloN = 0;
     const blob = blobRef.current;
+    const halo = haloRef.current;
     for (let i = 0; i < crops.length; i++) {
       const c = crops[i];
       const p = prog[i];
@@ -313,6 +389,9 @@ const CropLayerInstanced = memo(({ soils }: { soils: GridObject[] }) => {
       const k = c.cropIdx * 3 + stage;
       const mesh = meshes.current[k];
       if (!mesh) continue;
+      // fase matang: warna per-instance (emas / putih) agar aksen Tanaman Emas tetap muncul di jalur cadangan
+      if (stage === 2 && (goldN > 0 || mesh.instanceColor)) mesh.setColorAt(cnt[k], c.golden ? GOLD_TINT : WHITE);
+      if (halo && stage === 2 && c.golden && haloN < goldCap) halo.setMatrixAt(haloN++, haloMatrix(c, t));
       mesh.setMatrixAt(cnt[k]++, cropMatrix(c, stage, p, t));
       cropSparkle(c, stage, t, prevStage.current, sparkleAt.current);
       if (blob && stage >= 1 && c.tree && blobN < treeCap) blob.setMatrixAt(blobN++, treeBlobMatrix(c, stage));
@@ -323,6 +402,12 @@ const CropLayerInstanced = memo(({ soils }: { soils: GridObject[] }) => {
       m.count = cnt[k];
       m.visible = cnt[k] > 0; // InstancedMesh kosong tetap 1 draw call — sembunyikan
       if (m.visible) m.instanceMatrix.needsUpdate = true;
+      if (m.visible && m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    if (halo) {
+      halo.count = haloN;
+      halo.visible = haloN > 0;
+      if (haloN > 0) halo.instanceMatrix.needsUpdate = true;
     }
     if (blob) {
       blob.count = blobN;
@@ -352,6 +437,7 @@ const CropLayerInstanced = memo(({ soils }: { soils: GridObject[] }) => {
         )),
       )}
       {treeN > 0 && <TreeBlobs cap={treeCap} meshRef={blobRef} />}
+      {goldN > 0 && <GoldHalos cap={goldCap} meshRef={haloRef} />}
     </group>
   );
 });
@@ -487,8 +573,10 @@ DecorLayer.displayName = 'DecorLayer';
 // ----------------------------------------------------------------------------
 // Rintangan hutan liar: low-poly dipanggang per chunk 14×14 (frustum culling per chunk).
 // Membersihkan 1 rintangan hanya membangun ulang chunk-nya sendiri.
+// v1.8: chunk 10 → 14 (maks. 9 chunk, bukan 16) agar draw call tetap ≤ 65 saat kamera paling jauh
+// dengan 4 pekerja & 5 pelanggan; segitiga tetap rendah (±30–50 per rintangan).
 // ----------------------------------------------------------------------------
-const CHUNK = 10;
+const CHUNK = 14;
 const ObstacleChunk = memo(({ cellsKey, cells }: { cellsKey: string; cells: Array<[number, ObstacleKind]> }) => {
   const geometry = useMemo(() => {
     const items: BakeItem[] = cells.map(([idx, kind]) => {

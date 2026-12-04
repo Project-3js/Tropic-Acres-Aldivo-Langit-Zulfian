@@ -19,6 +19,9 @@ import { SeedShopModal, UpgradeShopModal } from './ui/TownShopModals';
 import { MailModal, QuestModal } from './ui/MailQuestModals';
 import { BulkClearModal } from './ui/BulkClearModal';
 import { DistrictGuide, FastTravelModal, HireWorkerModal, WorkersModal } from './ui/DistrictModals';
+import { FeatureGuideModal } from './ui/FeatureGuideModal';
+import { SpotlightOverlay } from './ui/SpotlightOverlay';
+import { startFeatureGuideDirector } from './systems/FeatureGuides';
 
 export default function App() {
   const screen = useGameStore((s) => s.screen);
@@ -31,6 +34,9 @@ export default function App() {
 
   useGameLoops();
   useKeyboardControls();
+
+  // v1.11: sutradara Panduan Fitur (antrean + Mail-First Spotlight) — interval & subscribe, bukan useFrame
+  useEffect(() => startFeatureGuideDirector(), []);
 
   // <html data-modal> saat modal besar terbuka (CSS memindah toast ke tepi atas). Diubah via subscribe, tanpa render ulang.
   useEffect(() => {
@@ -109,9 +115,11 @@ export default function App() {
       <FastTravelModal />
       <HireWorkerModal />
       <WorkersModal />
+      <FeatureGuideModal />
       <DailyRecapModal />
       <LevelUpModal />
       <ToastLayer />
+      {screen === 'PLAYING' && <SpotlightOverlay />}
       <div
         className="perf-overlay"
         hidden={!showPerf}

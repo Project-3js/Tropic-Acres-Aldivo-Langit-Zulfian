@@ -1,1 +1,6 @@
 .vercel
+
+# env lokal (kunci Supabase) — jangan di-commit
+.env
+.env.local
+.env.*.local

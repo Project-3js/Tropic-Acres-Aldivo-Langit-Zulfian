@@ -18,6 +18,7 @@ import {
   DISTRICT_BLOCKED_RECTS,
   DISTRICT_WALK,
   WELL_RECT,
+  COOP_RECT,
   cellIndex,
   inMap,
   rectContains,
@@ -41,6 +42,8 @@ export interface GridBuildInput {
   fenceLevel: FenceLevel;
   obstacles: Map<number, ObstacleKind>;
   objects: GridObject[];
+  /** v1.9: Kandang Ayam sudah dibangun (area COOP_RECT diblokir) */
+  coop?: boolean;
 }
 
 const DIRS: Array<[number, number, number]> = [
@@ -158,6 +161,11 @@ export class GridOccupancy {
     // Sumur & kolam
     for (let x = WELL_RECT.minX; x <= WELL_RECT.maxX; x++)
       for (let z = WELL_RECT.minZ; z <= WELL_RECT.maxZ; z++) set(x, z, CELL_BLOCKED);
+
+    // Kandang Ayam (v1.9)
+    if (input.coop)
+      for (let x = COOP_RECT.minX; x <= COOP_RECT.maxX; x++)
+        for (let z = COOP_RECT.minZ; z <= COOP_RECT.maxZ; z++) set(x, z, CELL_BLOCKED);
 
     // Lentera gerbang & papan perluas lahan
     FIXED_LANTERN_CELLS.forEach(([x, z]) => set(x, z, CELL_BLOCKED));

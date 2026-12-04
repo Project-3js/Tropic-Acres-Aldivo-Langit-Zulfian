@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { CROP_ORDER, TUTORIAL_EXP, TUTORIAL_REWARD, isKioskHours } from '../data/catalog';
 import { TOUR_STEPS, TUTORIAL_ORDER, bigModalOpen, useGameStore, type GameStore } from '../store/useGameStore';
 import type { TutorialStep } from '../types/game';
-import { WORKERS, WORKER_ORDER } from '../data/workers';
+import { BASIC_WORKERS, WORKERS, WORKER_ORDER } from '../data/workers';
 import { PakTaniAvatar } from './CropIcon';
 import { WoodButton } from './ModalShell';
 
@@ -33,7 +33,7 @@ const resolveWorkerPointer = (s: GameStore): string | null => {
   if (s.workerTut !== 'hire' || !s.modals.hireWorker) return null;
   const card = s.workerTutCard;
   if (card < 3) return `hire-${WORKER_ORDER[card]}|${HIRE_CARD_LABEL[card]}`;
-  const affordable = WORKER_ORDER.filter((r) => !s.progress.workers[r].hired && s.progress.coins >= WORKERS[r].cost).sort((a, b) => WORKERS[a].cost - WORKERS[b].cost)[0];
+  const affordable = BASIC_WORKERS.filter((r) => !s.progress.workers[r].hired && s.progress.coins >= WORKERS[r].cost).sort((a, b) => WORKERS[a].cost - WORKERS[b].cost)[0];
   return affordable ? `hire-btn-${affordable}|Rekrut di sini!` : 'hireworker-close|Koin kurang — tutup dulu';
 };
 
@@ -298,10 +298,10 @@ export const TutorialOverlay = () => {
                 Papan <b>Perluas Lahan</b> dekat gerbang membuka hutan di sekitar kebun untuk petak baru.
               </li>
               <li>
-                <b>Upgrade Karakter</b> di Bengkel Pasar Kota: jalan lebih cepat, tanam & siram kilat, ember lebih besar.
+                <b>Upgrade Karakter</b> di Bengkel Pasar Kota: jalan lebih cepat, tanam & siram kilat, ember lebih besar. Mulai Lv. 4 ada juga <b>Upgrade Bangunan</b> (Rumah & Kios Tier 2–3).
               </li>
               <li>
-                Capai <b>Level 5</b> → Pak Tani mengirim undangan ke <b>Distrik Pertanian</b> untuk merekrut pekerja permanen (Penanam, Penyiram, Penjual).
+                Capai <b>Level 5</b> → Pak Tani mengirim undangan ke <b>Distrik Pertanian</b> untuk merekrut pekerja permanen (Penanam, Penyiram, Penjual; Pemanen di Lv. 7).
               </li>
               <li>
                 Jangan lupa: surat <b>3 Tugas Harian</b> tiba tiap pagi, dan cek <b>Riset Pasar</b> untuk harga tren ×1,5.

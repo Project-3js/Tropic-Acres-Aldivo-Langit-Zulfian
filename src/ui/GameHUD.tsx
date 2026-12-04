@@ -16,6 +16,9 @@ import {
   Wrench,
   DoorOpen,
   Droplets,
+  Egg,
+  PawPrint,
+  Sparkles,
   Fence,
   HeartHandshake,
   Heart,
@@ -35,7 +38,31 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CropIcon } from './CropIcon';
-import { CROPS, CROP_ORDER, DAY_START, EXP_REWARD, KIOSK_CLOSE, LEVEL_EXP, UPGRADES, UPGRADE_ORDER, cropsUnlockedAt, formatClock, levelProgress, upgradeValue, MAX_LEVEL, yieldLabel } from '../data/catalog';
+import {
+  CROPS,
+  CROP_ORDER,
+  DAY_START,
+  EXP_REWARD,
+  HOUSE_TIERS,
+  KIOSK_CLOSE,
+  KIOSK_TIERS,
+  LEVEL_EXP,
+  UPGRADES,
+  UPGRADE_ORDER,
+  basketCapacity,
+  cropsUnlockedAt,
+  formatClock,
+  levelProgress,
+  upgradeValue,
+  MAX_LEVEL,
+  yieldLabel,
+  COOP_UNLOCK_LEVEL,
+  EGG_PRICE,
+  FERTILIZERS,
+  FERTILIZER_ORDER,
+  isMarketDay,
+} from '../data/catalog';
+import type { FertilizerKind } from '../types/game';
 import { cropProgress, secondsLeft } from '../systems/CropMath';
 import { objectMapOf } from '../systems/FarmIndex';
 import { kioskIsOpen, useGameStore } from '../store/useGameStore';
@@ -45,7 +72,8 @@ import { SoundEngine } from '../systems/SoundEngine';
 import type { CropId, InteractionKind, TutorialStep } from '../types/game';
 import { CoinIcon, DropIcon } from './CropIcon';
 import { DecorPanel } from './DecorPanel';
-import { DISTRICT_UNLOCK_LEVEL } from '../data/workers';
+import { DISTRICT_OPEN_LEVEL, DISTRICT_UNLOCK_LEVEL, HARVESTER_UNLOCK_LEVEL } from '../data/workers';
+import { localDayKey } from '../services/onlineIdentity';
 import { SideRail } from './SideRail';
 import { WEATHER_HINT, WeatherBadge, WeatherGlyph } from './WeatherIcon';
 import { WEATHER_INFO } from '../systems/Weather';
@@ -72,6 +100,8 @@ const ACTION_ICONS: Record<InteractionKind, ReactNode> = {
   upgrade_shop: <Wrench size={32} strokeWidth={2.6} />,
   town_chat: <MessageCircle size={32} strokeWidth={2.6} />,
   talk_paktani: <MessageCircle size={32} strokeWidth={2.6} />,
+  pet: <PawPrint size={34} strokeWidth={2.6} />,
+  eggs: <Egg size={34} strokeWidth={2.6} />,
 };
 
 /** Sub-teks instruksi mikro di bawah label tombol Aksi */
@@ -96,6 +126,8 @@ const ACTION_HINT: Record<InteractionKind, string> = {
   upgrade_shop: 'Upgrade',
   town_chat: 'Ngobrol',
   talk_paktani: 'Bicara',
+  pet: 'Ketuk · +10% jalan',
+  eggs: 'Ke keranjang',
 };
 
 const actionText = (it: { kind: InteractionKind; label: string; enabled: boolean }): { title: string; hint: string } => {
@@ -109,6 +141,11 @@ const actionText = (it: { kind: InteractionKind; label: string; enabled: boolean
       return it.label.startsWith('Tutup') ? { title: 'Kios', hint: 'Tutup' } : { title: 'Kios', hint: 'Buka / Layani' };
     case 'serve':
       return { title: 'Kios', hint: it.enabled ? 'Layani' : 'Stok kurang' };
+    case 'harvest':
+      return it.enabled ? { title: it.label, hint: 'Ketuk' } : { title: 'Keranjang', hint: 'Penuh · jual dulu' };
+    case 'eggs':
+      if (it.enabled) return { title: it.label, hint: 'Ke keranjang' };
+      return it.label === 'Keranjang Penuh' ? { title: 'Keranjang', hint: 'Penuh · jual dulu' } : { title: 'Kandang Ayam', hint: 'Telur tiap pagi' };
     default:
       return { title: it.label, hint: ACTION_HINT[it.kind] };
   }
@@ -150,23 +187,39 @@ const WaterPill = () => {
 const BasketPill = () => {
   const harvest = useGameStore((s) => s.progress.harvest);
   const open = useGameStore((s) => s.modals.inventory);
-  const total = CROP_ORDER.reduce((a, c) => a + harvest[c], 0);
+  // v1.8: kapasitas keranjang (40 + 10×Level + bonus Rumah) — kebun yang dikunjungi tidak memengaruhi
+  const cap = useGameStore((s) => basketCapacity(s.progress.level, s.farm.houseTier));
+  const eggs = useGameStore((s) => s.progress.eggs);
+  const golden = useGameStore((s) => CROP_ORDER.reduce((a, c) => a + s.progress.goldenHarvest[c], 0));
+  const total = CROP_ORDER.reduce((a, c) => a + harvest[c], 0) + eggs;
+  const full = total >= cap;
+  const near = !full && total >= cap * 0.85;
   return (
     <motion.button
       type="button"
       whileTap={{ scale: 0.92 }}
-      className={`hud-pill hud-pill--button ${open ? 'hud-pill--active' : ''}`}
+      className={`hud-pill hud-pill--button ${open ? 'hud-pill--active' : ''} ${full ? 'hud-pill--full' : near ? 'hud-pill--near' : ''}`}
       onClick={() => {
         const st = useGameStore.getState();
         SoundEngine.unlock();
         if (open) st.closeModal('inventory');
         else st.openModal('inventory');
       }}
-      title="Keranjang panen — ketuk untuk melihat hasil panen & stok benih"
+      title={`Keranjang panen ${total}/${cap}${full ? ' — PENUH, jual dulu di kios' : ''} — ketuk untuk melihat hasil panen & stok benih`}
+      aria-label={`Keranjang panen ${total} dari ${cap}${full ? ', penuh' : ''}`}
       data-tutorial-target="basket-pill"
+      data-guide-id="basket-pill"
     >
       <ShoppingBasket size={20} className="text-wood" />
-      <span className="hud-pill__value">{total}</span>
+      <span className="hud-pill__value">
+        {total}
+        <span className="hud-pill__cap">/{cap}</span>
+      </span>
+      {golden > 0 && (
+        <span className="basket-gold-dot" title={`${golden} hasil Panen Emas ✨`} aria-hidden="true">
+          ✨
+        </span>
+      )}
     </motion.button>
   );
 };
@@ -190,6 +243,7 @@ const ModeSwitcher = () => {
           aria-selected={mode === it.id}
           className={`mode-switch__item ${mode === it.id ? 'mode-switch__item--on' : ''} ${it.id === 'decor' && pulseDecor ? 'tutorial-pulse' : ''}`}
           data-tutorial-target={`mode-${it.id}`}
+          data-guide-id={`mode-${it.id}`}
           onClick={() => {
             SoundEngine.unlock();
             setMode(it.id);
@@ -205,12 +259,35 @@ const ModeSwitcher = () => {
 
 const VisitControls = () => {
   const visitFarm = useGameStore((s) => s.visitFarm);
-  const liked = useGameStore((s) => (s.visitFarm ? s.progress.likedFarmIds.includes(s.visitFarm.farmId) : false));
+  const online = useGameStore((s) => s.visitOnline);
+  // kebun online: Like 1× per hari (tidak bisa dibatalkan); kebun contoh: suka/batal suka
+  const liked = useGameStore((s) =>
+    s.visitFarm ? (s.visitOnline ? s.progress.online.likedOn[s.visitOnline.code] === localDayKey() : s.progress.likedFarmIds.includes(s.visitFarm.farmId)) : false,
+  );
+  const watered = useGameStore((s) => (s.visitOnline ? s.progress.online.wateredOn[s.visitOnline.code] === localDayKey() : false));
   const toggleLike = useGameStore((s) => s.toggleLike);
+  const helpWaterOnline = useGameStore((s) => s.helpWaterOnline);
   const goHome = useGameStore((s) => s.goHome);
   if (!visitFarm) return null;
   return (
     <div className="flex items-center gap-2">
+      {online && (
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.85 }}
+          className={`like-btn water-help-btn ${watered ? 'water-help-btn--done' : ''}`}
+          onClick={() => {
+            SoundEngine.unlock();
+            void helpWaterOnline();
+          }}
+          aria-label={watered ? 'Sudah membantu menyiram hari ini' : 'Bantu Siram kebun teman'}
+          title={watered ? 'Sudah membantu menyiram hari ini' : 'Bantu Siram 💧 (+20 Koin & +10 EXP, 1× per hari)'}
+          data-help-water-online
+        >
+          <Droplets size={19} strokeWidth={2.6} />
+          <span className="visit-label">{watered ? 'Tersiram' : 'Bantu Siram'}</span>
+        </motion.button>
+      )}
       <motion.button
         type="button"
         whileTap={{ scale: 0.85 }}
@@ -220,14 +297,15 @@ const VisitControls = () => {
           toggleLike();
         }}
         aria-pressed={liked}
-        aria-label={liked ? 'Batal suka' : 'Suka kebun ini'}
-        title={liked ? 'Batal suka' : 'Suka kebun ini'}
+        aria-label={liked ? (online ? 'Sudah memberi Like hari ini' : 'Batal suka') : 'Beri Like kebun ini'}
+        title={liked ? (online ? 'Sudah memberi Like hari ini' : 'Batal suka') : online ? 'Beri Like ❤️ (1× per hari)' : 'Suka kebun ini'}
+        data-like-btn
       >
         <Heart size={20} fill={liked ? 'currentColor' : 'none'} strokeWidth={2.6} />
         <span>{visitFarm.likes}</span>
       </motion.button>
       <motion.button type="button" whileTap={{ scale: 0.92 }} className="btn-wood btn-green btn-compact" onClick={() => goHome()}>
-        <Home size={18} /> <span className="hide-xs">Pulang ke Kebunku</span>
+        <Home size={18} /> <span className={online ? 'visit-label' : 'hide-xs'}>Pulang{online ? '' : ' ke Kebunku'}</span>
       </motion.button>
     </div>
   );
@@ -265,6 +343,8 @@ const LevelPopover = () => {
   const level = useGameStore((s) => s.progress.level);
   const exp = useGameStore((s) => s.progress.exp);
   const upgrades = useGameStore((s) => s.progress.upgrades);
+  const houseTier = useGameStore((s) => s.farm.houseTier);
+  const kioskTier = useGameStore((s) => s.farm.kioskTier);
   const setHudPop = useGameStore((s) => s.setHudPop);
   const maxed = level >= MAX_LEVEL;
   const need = maxed ? 0 : LEVEL_EXP[level + 1] - exp;
@@ -299,10 +379,32 @@ const LevelPopover = () => {
                     <CropIcon crop={c} size={18} /> {CROPS[c].name}
                   </span>
                 ))}
-                {level + 1 === DISTRICT_UNLOCK_LEVEL && <span className="hud-pop__chip">Distrik Pak Tani & Pekerja</span>}
-                <span className="hud-pop__chip">Upgrade Lv. {level + 1}</span>
+                {level + 1 === DISTRICT_OPEN_LEVEL && <span className="hud-pop__chip">Balai Tani · Pupuk & Hewan</span>}
+                {level + 1 === COOP_UNLOCK_LEVEL && <span className="hud-pop__chip">Kandang Ayam</span>}
+                {level + 1 === DISTRICT_UNLOCK_LEVEL && <span className="hud-pop__chip">Rekrut Pekerja</span>}
+                {level + 1 === HOUSE_TIERS[2].level && <span className="hud-pop__chip">Rumah & Kios Tier 2</span>}
+                {level + 1 === HARVESTER_UNLOCK_LEVEL && <span className="hud-pop__chip">Rina si Pemanen · Tier 3</span>}
+                {level + 1 <= 5 && <span className="hud-pop__chip">Upgrade Lv. {level + 1}</span>}
+                <span className="hud-pop__chip">Keranjang +10</span>
               </div>
             )}
+            <p className="hud-pop__sub">Bangunan (Bengkel Pasar Kota → Upgrade Bangunan):</p>
+            <ul className="hud-pop__stats" data-tutorial-target="pop-buildings">
+              <li>
+                <span>Rumah Tier {houseTier}</span>
+                <b>
+                  {HOUSE_TIERS[houseTier].name} · Keranjang {basketCapacity(level, houseTier)}
+                  {HOUSE_TIERS[houseTier].wakeExp > 0 ? ` · +${HOUSE_TIERS[houseTier].wakeExp} EXP bangun` : ''}
+                </b>
+              </li>
+              <li>
+                <span>Kios Tier {kioskTier}</span>
+                <b>
+                  {KIOSK_TIERS[kioskTier].name} · {KIOSK_TIERS[kioskTier].slots} antrean
+                  {KIOSK_TIERS[kioskTier].priceBonus > 0 ? ` · +${Math.round(KIOSK_TIERS[kioskTier].priceBonus * 100)}% harga` : ''}
+                </b>
+              </li>
+            </ul>
             <p className="hud-pop__sub">Upgrade karakter (Bengkel Pasar Kota):</p>
             <ul className="hud-pop__stats">
               {UPGRADE_ORDER.map((u) => (
@@ -339,6 +441,7 @@ const HudPopFlag = () => {
 const WeatherTip = () => {
   const open = useGameStore((s) => s.hudPop === 'weather');
   const weather = useGameStore((s) => s.progress.weather.current);
+  const market = useGameStore((s) => isMarketDay(s.progress.dayCount));
   const setHudPop = useGameStore((s) => s.setHudPop);
   useEffect(() => {
     if (!open) return undefined;
@@ -354,6 +457,11 @@ const WeatherTip = () => {
             <span className="hud-pop__wx">{weather === 'cerah' ? <Sun size={16} color="#E0A100" /> : <WeatherGlyph weather={weather} size={16} />}</span>
             <span>
               <b>{WEATHER_INFO[weather].label}:</b> {WEATHER_HINT[weather].split(' — ')[1] ?? WEATHER_HINT[weather]}. Kios buka 06:00–18:59.
+              {market && (
+                <span className="hud-pop__market" data-market-tip>
+                  <b>🎪 Hari Pasar Raya:</b> pelanggan +40% lebih sering, VIP 35%, semua penjualan kios +25%!
+                </span>
+              )}
             </span>
           </motion.div>
         </>
@@ -372,6 +480,7 @@ const ClockPill = () => {
   const open = useGameStore((s) => kioskIsOpen(s));
   const toggleKiosk = useGameStore((s) => s.toggleKiosk);
   const weather = useGameStore((s) => s.progress.weather.current);
+  const market = useGameStore((s) => isMarketDay(s.progress.dayCount));
   const pillRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
   const sunRef = useRef<HTMLSpanElement>(null);
@@ -402,7 +511,7 @@ const ClockPill = () => {
     <div
       ref={pillRef}
       className={`hud-pill clock-pill clock-pill--tap ${weather !== 'cerah' ? 'clock-pill--wx' : ''}`}
-      title={`Jam in-game · Cuaca: ${WEATHER_INFO[weather].label}. ${WEATHER_HINT[weather]}`}
+      title={`Jam in-game · Cuaca: ${WEATHER_INFO[weather].label}. ${WEATHER_HINT[weather]}${market ? ' · 🎪 Hari Pasar Raya!' : ''}`}
       data-weather={weather}
       data-tutorial-target="clock-pill"
       role="button"
@@ -429,6 +538,11 @@ const ClockPill = () => {
         06:00
       </span>
       {weather !== 'cerah' && <span className="weather-label">{WEATHER_INFO[weather].label}</span>}
+      {market && (
+        <span className="market-chip" title="Hari Pasar Raya! Ketuk untuk info" data-market-badge data-guide-id="market-badge">
+          🎪<span className="market-chip__text"> Pasar Raya</span>
+        </span>
+      )}
       <button
         type="button"
         className={`kiosk-chip ${open ? 'kiosk-chip--open' : ''}`}
@@ -633,6 +747,55 @@ const Joystick = ({ pulse }: { pulse: boolean }) => {
 };
 
 // ----------------------------------------------------------------------------
+// v1.9 — Tombol kecil "Pupuk" di atas tombol Benih (hanya bila punya stok).
+// Ketuk = taburkan pupuk terpilih ke tanaman tumbuh terdekat. Chip ⇄ untuk ganti jenis bila punya keduanya.
+// ----------------------------------------------------------------------------
+const FertilizerButton = ({ stock }: { stock: Record<FertilizerKind, number> }) => {
+  const apply = useGameStore((s) => s.applyFertilizer);
+  const [pick, setPick] = useState<FertilizerKind>('subur');
+  const kind: FertilizerKind = stock[pick] > 0 ? pick : FERTILIZER_ORDER.find((k) => stock[k] > 0) ?? 'subur';
+  const both = stock.subur > 0 && stock.emas > 0;
+  const def = FERTILIZERS[kind];
+  return (
+    <div className="fert-wrap">
+      <motion.button
+        type="button"
+        whileTap={{ scale: 0.86 }}
+        className={`fert-btn fert-btn--${kind}`}
+        onClick={() => {
+          SoundEngine.unlock();
+          apply(kind);
+        }}
+        title={`${def.name} (${stock[kind]}) — ketuk dekat tanaman yang sedang tumbuh`}
+        aria-label={`Taburkan ${def.name}, sisa ${stock[kind]}`}
+        data-tutorial-target="fert-btn"
+        data-guide-id="fert-btn"
+        data-fert-kind={kind}
+      >
+        {kind === 'emas' ? <Sparkles size={17} strokeWidth={2.6} /> : <Sprout size={17} strokeWidth={2.6} />}
+        <span>Pupuk</span>
+        <span className="fert-btn__count">{stock[kind]}</span>
+      </motion.button>
+      {both && (
+        <button
+          type="button"
+          className="fert-swap"
+          onClick={() => {
+            SoundEngine.play('click');
+            setPick(kind === 'subur' ? 'emas' : 'subur');
+          }}
+          title={`Ganti ke ${FERTILIZERS[kind === 'subur' ? 'emas' : 'subur'].name}`}
+          aria-label={`Ganti ke ${FERTILIZERS[kind === 'subur' ? 'emas' : 'subur'].name}`}
+          data-fert-swap
+        >
+          <ArrowLeftRight size={11} strokeWidth={3} />
+        </button>
+      )}
+    </div>
+  );
+};
+
+// ----------------------------------------------------------------------------
 // Tombol aksi kontekstual + tas benih
 // ----------------------------------------------------------------------------
 const ActionCluster = () => {
@@ -644,12 +807,15 @@ const ActionCluster = () => {
   const openSeedPicker = useGameStore((s) => s.openSeedPicker);
   const pulse = tutorial.active && ACTION_STEPS.includes(tutorial.step) && interaction !== null && interaction.enabled;
   const isWater = interaction?.kind === 'water';
+  const fert = useGameStore((s) => s.progress.fertilizer);
   const endHold = () => {
     if (holdRuntime.active) stopWaterHold();
   };
   return (
     <div className="action-cluster">
       {mode === 'play' && location === 'farm' && (
+        <div className="seed-stack">
+          {(fert.subur > 0 || fert.emas > 0) && <FertilizerButton stock={fert} />}
         <motion.button
           type="button"
           whileTap={{ scale: 0.88 }}
@@ -664,11 +830,13 @@ const ActionCluster = () => {
           <Sprout size={22} />
           <span>Benih</span>
         </motion.button>
+        </div>
       )}
       <motion.button
         type="button"
         className={`action-btn ${interaction ? (interaction.enabled ? '' : 'action-btn--muted') : 'action-btn--idle'} ${isWater ? 'action-btn--hold' : ''} ${pulse ? 'tutorial-pulse' : ''}`}
         data-tutorial-target="action"
+          data-guide-id="action"
         whileTap={interaction ? { scale: 0.9 } : undefined}
         onPointerDown={(e) => {
           SoundEngine.unlock();
@@ -705,8 +873,15 @@ const ActionCluster = () => {
           }
           if (!interaction.enabled && interaction.kind !== 'growing' && interaction.kind !== 'sleep' && interaction.kind !== 'expand') {
             if (interaction.cost !== undefined) st.pushToast(`Koin kurang! Butuh ${interaction.cost} koin.`, 'warning');
-            else if (interaction.kind === 'serve') st.serveCustomer();
+            else if (interaction.kind === 'harvest') {
+              st.harvestCell(interaction.cell); // menampilkan pesan "Keranjang penuh (x/y)"
+              return;
+            } else if (interaction.kind === 'serve') st.serveCustomer();
             else if (interaction.kind === 'kiosk_toggle') st.toggleKiosk();
+            else if (interaction.kind === 'eggs') {
+              st.collectEggs(); // pesan keranjang penuh / belum ada telur
+              return;
+            }
             SoundEngine.play('error');
             return;
           }
@@ -1006,14 +1181,26 @@ const SeedPicker = () => {
 const InventoryPopover = () => {
   const open = useGameStore((s) => s.modals.inventory);
   const harvest = useGameStore((s) => s.progress.harvest);
+  const golden = useGameStore((s) => s.progress.goldenHarvest);
+  const eggs = useGameStore((s) => s.progress.eggs);
+  const coopBuilt = useGameStore((s) => s.farm.coopBuilt);
+  const fert = useGameStore((s) => s.progress.fertilizer);
   const seeds = useGameStore((s) => s.progress.seeds);
+  const cap = useGameStore((s) => basketCapacity(s.progress.level, s.farm.houseTier));
   const close = useGameStore((s) => s.closeModal);
+  const total = CROP_ORDER.reduce((a, c) => a + harvest[c], 0) + eggs;
   return (
     <AnimatePresence>
       {open && (
         <motion.div className="inventory-pop" initial={{ opacity: 0, y: -12, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8 }}>
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="font-display text-lg text-wood">Keranjang</h3>
+            <h3 className="font-display text-lg text-wood">
+              Keranjang{' '}
+              <span className={`inventory-cap ${total >= cap ? 'inventory-cap--full' : ''}`}>
+                {total}/{cap}
+                {total >= cap ? ' · Penuh' : ''}
+              </span>
+            </h3>
             <button type="button" className="icon-btn icon-btn--sm" onClick={() => close('inventory')} aria-label="Tutup">
               <X size={16} strokeWidth={3} />
             </button>
@@ -1027,15 +1214,39 @@ const InventoryPopover = () => {
             {CROP_ORDER.map((c) => (
               <li key={c} className={harvest[c] === 0 ? 'opacity-50' : ''}>
                 <CropIcon crop={c} size={26} />
-                <span className="flex-1 font-extrabold">{CROPS[c].name}</span>
+                <span className="flex-1 font-extrabold">
+                  {CROPS[c].name}
+                  {golden[c] > 0 && (
+                    <span className="gold-badge" title={`${golden[c]} hasil Panen Emas — laku 2,5× lipat, otomatis dipakai saat melayani`} data-gold-badge={c}>
+                      ✨{golden[c]}
+                    </span>
+                  )}
+                </span>
                 <span className="inventory-count">{harvest[c]}</span>
                 <span className="inventory-seed" title="Benih">
                   <Sprout size={12} /> {seeds[c]}
                 </span>
               </li>
             ))}
+            {(coopBuilt || eggs > 0) && (
+              <li className={eggs === 0 ? 'opacity-50' : ''} data-inventory-eggs>
+                <CropIcon crop="telur" size={26} />
+                <span className="flex-1 font-extrabold">Telur Segar</span>
+                <span className="inventory-count">{eggs}</span>
+                <span className="inventory-seed" title="Harga jual">
+                  {EGG_PRICE}🪙
+                </span>
+              </li>
+            )}
           </ul>
-          <p className="mt-2 text-xs font-bold text-[#8a5a33]">Jual hasil panen di Kios luar gerbang · benih dibeli di Toko Benih Pasar Kota.</p>
+          {(fert.subur > 0 || fert.emas > 0) && (
+            <p className="inventory-fert">
+              Pupuk: <b>Subur ×{fert.subur}</b> · <b>Emas ×{fert.emas}</b> — taburkan lewat tombol Pupuk.
+            </p>
+          )}
+          <p className="mt-2 text-xs font-bold text-[#8a5a33]">
+            Jual hasil panen di Kios luar gerbang · benih dibeli di Toko Benih Pasar Kota. ✨ = hasil Panen Emas (laku 2,5×). Kapasitas keranjang naik tiap level & dengan upgrade Rumah.
+          </p>
         </motion.div>
       )}
     </AnimatePresence>

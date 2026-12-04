@@ -1,4 +1,4 @@
-import { BookOpen, GraduationCap, HardHat, Home, Play, Save, Settings } from 'lucide-react';
+import { BookOpen, Compass, GraduationCap, HardHat, Home, Play, Save, Settings } from 'lucide-react';
 import { hiredWorkers, useGameStore } from '../store/useGameStore';
 import { ModalShell, WoodButton } from './ModalShell';
 
@@ -48,6 +48,9 @@ export const PauseModal = () => {
             <HardHat size={20} /> Kelola Pekerja
           </WoodButton>
         )}
+        <WoodButton onClick={() => openModal('featureGuides')} className="justify-start" guideId="pause-feature-guides">
+          <Compass size={20} /> Panduan Fitur
+        </WoodButton>
         <WoodButton onClick={() => openModal('howToPlay')} className="justify-start">
           <BookOpen size={20} /> Panduan Tombol
         </WoodButton>

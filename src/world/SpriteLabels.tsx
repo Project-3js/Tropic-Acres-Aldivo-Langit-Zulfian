@@ -2,13 +2,13 @@ import { useFrameTask } from '../systems/FrameBus';
 
 import { memo, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { CROPS, OBSTACLES, PAK_TANI_SPOT, QUEUE_BALLOON_BASE_Y, QUEUE_BALLOON_STEP, QUEUE_SLOTS, cellX, cellZ } from '../data/catalog';
+import { OBSTACLES, PAK_TANI_SPOT, QUEUE_BALLOON_BASE_Y, QUEUE_BALLOON_STEP, QUEUE_SLOTS, cellX, cellZ, orderFulfillable, produceName } from '../data/catalog';
 import { cameraRuntime } from '../systems/runtime';
 import { drawCropIcon } from './cropIconCanvas';
 import { selectActiveFarm, useGameStore } from '../store/useGameStore';
 import { npcPose, type NpcPose } from '../systems/NpcPaths';
 import { getActiveObstacles } from '../systems/Wilderness';
-import type { CropId, NpcState } from '../types/game';
+import type { NpcState, ProduceId } from '../types/game';
 import { NO_RAYCAST, getLabelMaterial, roundRect } from './AssetRegistry';
 
 // Label dunia 3D sebagai THREE.Sprite dengan CanvasTexture yang di-cache per isi label.
@@ -70,7 +70,7 @@ const BALLOON_MIN_PX = 36;
  * Latar krem #FFFDF5, bingkai cokelat tebal (hijau #16A34A bila stok cukup), ikon 96×96 di kiri,
  * nama tebal + "×3" besar di kanan, badge api kecil bila komoditas sedang tren.
  */
-const balloonMaterial = (crop: CropId, qty: number, canFulfill: boolean, isTrend: boolean) =>
+const balloonMaterial = (crop: ProduceId, qty: number, canFulfill: boolean, isTrend: boolean) =>
   getLabelMaterial(`b6:${crop}:${qty}:${canFulfill}:${isTrend}`, BALLOON_W, BALLOON_H, (ctx) => {
     const border = canFulfill ? '#16A34A' : '#7C4A21';
     // badan balon + ekor
@@ -104,7 +104,7 @@ const balloonMaterial = (crop: CropId, qty: number, canFulfill: boolean, isTrend
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#5C3A1C';
-    const name = CROPS[crop].name;
+    const name = produceName(crop);
     fitText(ctx, name, isTrend ? 250 : 320, 50, 900);
     ctx.fillText(name, 154, 52);
     ctx.fillStyle = canFulfill ? '#15803D' : '#7C4A21';
@@ -128,6 +128,126 @@ const balloonMaterial = (crop: CropId, qty: number, canFulfill: boolean, isTrend
       ctx.stroke();
     }
     if (isTrend) drawFlameBadge(ctx, 452, 54, 30);
+  });
+
+/** bintang 5 sudut (badge VIP) */
+const drawStar = (ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, fill: string) => {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    const x = cx + Math.cos(a) * rr;
+    const y = cy + Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+};
+
+const drawCheck = (ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) => {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#16A34A';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.5, cy);
+  ctx.lineTo(cx - r * 0.14, cy + r * 0.4);
+  ctx.lineTo(cx + r * 0.52, cy - r * 0.4);
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.stroke();
+};
+
+/**
+ * v1.9 — Balon pesanan borongan Pelanggan VIP: bingkai emas tebal #F59E0B, badge "⭐ VIP",
+ * dua ikon komoditas + jumlah masing-masing, centang hijau bila kedua stok cukup.
+ */
+const vipBalloonMaterial = (a: ProduceId, qa: number, b: ProduceId, qb: number, canFulfill: boolean) =>
+  getLabelMaterial(`v9:${a}:${qa}:${b}:${qb}:${canFulfill}`, BALLOON_W, BALLOON_H, (ctx) => {
+    const gold = '#F59E0B';
+    roundRect(ctx, 10, 24, 492, 124, 40);
+    ctx.fillStyle = '#FFFBEB';
+    ctx.fill();
+    ctx.lineWidth = 13;
+    ctx.strokeStyle = gold;
+    ctx.stroke();
+    // garis dalam tipis agar terasa "premium"
+    roundRect(ctx, 22, 36, 468, 100, 30);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#FCD34D';
+    ctx.stroke();
+    // ekor
+    ctx.beginPath();
+    ctx.moveTo(226, 144);
+    ctx.lineTo(256, 186);
+    ctx.lineTo(286, 144);
+    ctx.closePath();
+    ctx.fillStyle = gold;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(237, 140);
+    ctx.lineTo(256, 166);
+    ctx.lineTo(275, 140);
+    ctx.closePath();
+    ctx.fillStyle = '#FFFBEB';
+    ctx.fill();
+    // badge ⭐ VIP di tepi atas kiri
+    roundRect(ctx, 24, 2, 150, 46, 23);
+    ctx.fillStyle = '#D97706';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.stroke();
+    drawStar(ctx, 54, 25, 15, '#FFF3B0');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 32px ${FONT}`;
+    ctx.fillText('VIP', 76, 27);
+    // dua komoditas
+    const item = (crop: ProduceId, qty: number, x: number) => {
+      ctx.beginPath();
+      ctx.arc(x + 40, 92, 44, 0, Math.PI * 2);
+      ctx.fillStyle = canFulfill ? '#DCFCE7' : '#FEF3C7';
+      ctx.fill();
+      drawCropIcon(ctx, crop, x + 2, 54, 76);
+      ctx.fillStyle = canFulfill ? '#15803D' : '#92400E';
+      ctx.font = `900 62px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(`×${qty}`, x + 88, 96);
+    };
+    item(a, qa, 30);
+    // pemisah "+"
+    ctx.fillStyle = '#D97706';
+    ctx.font = `900 46px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('+', 236, 94);
+    item(b, qb, 262);
+    if (canFulfill) drawCheck(ctx, 470, 40, 24);
+  });
+
+const vipThanksMaterial = () =>
+  getLabelMaterial('thanks_vip9', BALLOON_W, BALLOON_H, (ctx) => {
+    roundRect(ctx, 30, 22, 452, 112, 40);
+    ctx.fillStyle = '#FFFBEB';
+    ctx.fill();
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = '#F59E0B';
+    ctx.stroke();
+    drawStar(ctx, 86, 78, 30, '#F59E0B');
+    drawStar(ctx, 426, 78, 30, '#F59E0B');
+    ctx.fillStyle = '#B45309';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 52px ${FONT}`;
+    ctx.fillText('Luar biasa!', 256, 80);
   });
 
 const thanksMaterial = () =>
@@ -176,9 +296,18 @@ const pakTaniMaterial = () =>
   });
 
 const NpcBalloonSprite = memo(({ npc, playMode, register }: { npc: NpcState; playMode: boolean; register: (id: string, s: THREE.Sprite | null) => void }) => {
-  const canFulfill = useGameStore((s) => playMode && s.progress.harvest[npc.order.cropId] >= npc.order.qty);
-  const isTrend = useGameStore((s) => playMode && s.progress.marketTrend.today.includes(npc.order.cropId));
-  const material = npc.phase === 'SERVED' ? thanksMaterial() : balloonMaterial(npc.order.cropId, npc.order.qty, canFulfill, isTrend);
+  const canFulfill = useGameStore((s) => playMode && orderFulfillable(s.progress, npc.order));
+  const crop = npc.order.cropId;
+  const isTrend = useGameStore((s) => playMode && !npc.vip && crop !== 'telur' && s.progress.marketTrend.today.includes(crop));
+  const extra = npc.order.extra;
+  const material =
+    npc.phase === 'SERVED'
+      ? npc.vip
+        ? vipThanksMaterial()
+        : thanksMaterial()
+      : npc.vip && extra
+        ? vipBalloonMaterial(crop, npc.order.qty, extra.cropId, extra.qty, canFulfill)
+        : balloonMaterial(crop, npc.order.qty, canFulfill, isTrend);
   return (
     <sprite
       ref={(s) => register(npc.id, s)}

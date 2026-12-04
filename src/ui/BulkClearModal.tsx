@@ -32,7 +32,7 @@ export const BulkClearModal = () => {
       <p className="bulk-intro">
         Makin banyak yang dibersihkan sekaligus, makin hemat! Koinmu: <CoinIcon size={14} /> <b>{coins.toLocaleString('id-ID')}</b>
       </p>
-      <div className="bulk-grid">
+      <div className="bulk-grid" data-guide-id="bulk-grid">
         {options.map((o) => {
           const count = o.counts.tree + o.counts.rock + o.counts.bush;
           const empty = count === 0;

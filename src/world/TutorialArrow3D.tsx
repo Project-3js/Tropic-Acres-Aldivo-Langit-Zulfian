@@ -6,6 +6,8 @@ import { BED_WORLD, CROP_ORDER, DISTRICT_MOTOR, DISTRICT_PAKTANI, FARM_MOTOR, HO
 import { useGameStore, type GameStore } from '../store/useGameStore';
 import { cropProgress } from '../systems/CropMath';
 import { playerRuntime } from '../systems/runtime';
+import { guideRuntime, useGuideWorldActive } from '../systems/FeatureGuides';
+import { petRuntime } from '../systems/PetRuntime';
 import { NO_RAYCAST, colorMaterial, getArrowGeometry, getCompassArrowGeometry } from './AssetRegistry';
 
 export interface TutorialTarget {
@@ -78,16 +80,36 @@ const refreshTarget = (time: number): void => {
   if (time - lastCompute < 0.1) return;
   lastCompute = time;
   const tgt = computeTutorialTarget(useGameStore.getState());
-  tutorialTargetRuntime.has = tgt !== null;
   if (tgt) {
+    tutorialTargetRuntime.has = true;
     tutorialTargetRuntime.x = tgt.x;
     tutorialTargetRuntime.y = tgt.y;
     tutorialTargetRuntime.z = tgt.z;
+    return;
+  }
+  // v1.11: panduan fitur (Bengkel, Pak Tani, kandang, hewan, VIP, Tanaman Emas…) memakai panah yang sama
+  tutorialTargetRuntime.has = guideRuntime.has;
+  if (guideRuntime.has) {
+    tutorialTargetRuntime.x = guideRuntime.x;
+    tutorialTargetRuntime.y = guideRuntime.y;
+    tutorialTargetRuntime.z = guideRuntime.z;
   }
 };
 
-const useTutorialVisible = () =>
-  useGameStore((s) => s.screen === 'PLAYING' && ((s.tutorial.active && s.tutorial.step !== 'FINISH_GUIDE') || (s.location === 'district' && s.workerTut === 'talk')));
+/** target panduan yang mengikuti hewan peliharaan: posisi dibaca tiap frame (tanpa React) */
+const followPet = (): void => {
+  if (!guideRuntime.pet || !guideRuntime.has || !tutorialTargetRuntime.has) return;
+  tutorialTargetRuntime.x = petRuntime.x;
+  tutorialTargetRuntime.z = petRuntime.z;
+};
+
+const useTutorialVisible = () => {
+  const tut = useGameStore(
+    (s) => s.screen === 'PLAYING' && ((s.tutorial.active && s.tutorial.step !== 'FINISH_GUIDE') || (s.location === 'district' && s.workerTut === 'talk')),
+  );
+  const guide = useGuideWorldActive();
+  return tut || guide;
+};
 
 /** Lapis 1: panah memantul di atas target + cincin cahaya di tanah */
 export const TutorialArrow3D = () => {
@@ -100,6 +122,7 @@ export const TutorialArrow3D = () => {
     if (!g) return;
     const t = state.clock.elapsedTime;
     refreshTarget(t);
+    followPet();
     if (!tutorialTargetRuntime.has) {
       g.visible = false;
       return;
@@ -136,6 +159,7 @@ export const TutorialCompassArrow = () => {
     if (!m) return;
     const t = state.clock.elapsedTime;
     refreshTarget(t);
+    followPet();
     const st = useGameStore.getState();
     if (!tutorialTargetRuntime.has || st.traveling || st.sleeping) {
       m.visible = false;

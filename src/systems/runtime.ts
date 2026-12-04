@@ -22,6 +22,8 @@ export const playerRuntime = {
   action: 'none' as ActionAnim,
   actionUntil: 0,
   frozenUntil: 0,
+  /** v1.9 — buff langkah +10% dari mengelus hewan peliharaan (performance.now) */
+  buffUntil: 0,
 };
 
 export const inputRuntime = {
@@ -85,7 +87,7 @@ export const playActionAnim = (a: ActionAnim, ms = 650): void => {
 // ---------------------------------------------------------------------------
 // Bus partikel: antrian emisi dibaca ParticleSystem di useFrame
 // ---------------------------------------------------------------------------
-export type ParticleKind = 'water' | 'dirt' | 'leaf' | 'coin' | 'sparkle' | 'debris' | 'heart' | 'dust' | 'wood';
+export type ParticleKind = 'water' | 'dirt' | 'leaf' | 'coin' | 'sparkle' | 'debris' | 'heart' | 'dust' | 'wood' | 'gold' | 'fert';
 
 export interface ParticleEmit {
   kind: ParticleKind;

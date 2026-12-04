@@ -4,6 +4,11 @@
 
 export type CropId = 'wortel' | 'tomat' | 'kubis' | 'jeruk' | 'semangka' | 'apel' | 'buah_naga' | 'mangga' | 'kelapa';
 export type CropCategory = 'Sayur' | 'Buah';
+/** v1.9 — semua barang yang bisa dipesan/dijual: 9 komoditas kebun + Telur Segar dari kandang */
+export type ProduceId = CropId | 'telur';
+export type ProduceCounter = Record<ProduceId, number>;
+/** v1.9 — pupuk: Subur (tumbuh +45%) · Emas (tumbuh +25% & peluang Panen Emas 45%) */
+export type FertilizerKind = 'subur' | 'emas';
 
 export interface CropDef {
   id: CropId;
@@ -23,6 +28,10 @@ export interface CropDef {
 export type CropStage = 0 | 1 | 2;
 
 export type DecorItemId =
+  // v1.9 — dekorasi eksklusif hadiah Pencapaian (gratis dipasang)
+  | 'trophy_gold'
+  | 'golden_statue'
+  | 'mini_fountain'
   | 'soil'
   | 'sprinkler'
   | 'pipe'
@@ -44,6 +53,8 @@ export interface DecorDef {
   price: number;
   blocksMovement: boolean;
   description: string;
+  /** v1.9 — dekorasi eksklusif: terbuka lewat hadiah Pencapaian ini */
+  exclusive?: AchievementId;
 }
 
 export type ObstacleKind = 'tree_a' | 'tree_b' | 'tree_c' | 'rock' | 'bush';
@@ -65,6 +76,12 @@ export interface CropState {
   isWatered: boolean;
   /** Date.now() saat terakhir disiram — selama isWatered, tiap detik nyata = +2 detik bonus */
   wateredAt: number;
+  /** v1.9 — angka acak 0..1 saat ditanam: < peluang (10% / 45% dgn Pupuk Emas) → matang jadi Tanaman Emas */
+  goldRoll?: number;
+  /** v1.9 — pupuk yang ditaburkan (1 per tanaman) */
+  fert?: FertilizerKind | null;
+  /** v1.9 — Date.now() saat pupuk ditaburkan (percepatan dihitung sejak titik ini) */
+  fertAt?: number;
 }
 
 /** Objek aktif di grid (Sparse JSON — hanya sel yang terisi yang disimpan) */
@@ -105,12 +122,22 @@ export interface WildernessData {
   clearedCells: number[];
 }
 
+/** v1.8 — tingkat bangunan Rumah & Kios (1 = bawaan) */
+export type BuildingTier = 1 | 2 | 3;
+export type BuildingKind = 'house' | 'kiosk';
+
 export interface FarmData {
   schemaVersion: 1;
   farmId: string;
   farmName: string;
   ownerName: string;
   fenceLevel: FenceLevel;
+  /** v1.8 — Rumah Tier 1–3 (ikut kode kebun → teman melihat rumahmu yang sudah di-upgrade) */
+  houseTier: BuildingTier;
+  /** v1.8 — Kios Tier 1–3 */
+  kioskTier: BuildingTier;
+  /** v1.9 — Kandang Ayam sudah dibangun (di samping kanan rumah) */
+  coopBuilt: boolean;
   marketZone: MarketZone;
   wilderness: WildernessData;
   gridObjects: GridObject[];
@@ -136,7 +163,7 @@ export interface DailyStats {
   harvested: number;
   customers: number;
   exp: number;
-  sales: Partial<Record<CropId, { qty: number; coins: number }>>;
+  sales: Partial<Record<ProduceId, { qty: number; coins: number }>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +183,24 @@ export interface WeatherState {
   lastHeavyDay: number;
 }
 
-export type MailKind = 'daily' | 'invite' | 'info';
+export type MailKind = 'daily' | 'invite' | 'info' | 'event' | 'visit';
+/** v1.10 — identitas kebun online (Supabase, tanpa login). ownerToken TIDAK pernah ikut snapshot publik. */
+export interface OnlineIdentity {
+  /** kode pendek publik "TA-XXXX" */
+  farmCode: string;
+  /** UUID rahasia pembukti kepemilikan saat upsert & klaim kunjungan */
+  ownerToken: string;
+  /** true setelah upload pertama sukses (kode sudah terdaftar atas token ini) */
+  codeConfirmed: boolean;
+  lastSyncAt: number;
+  /** hash snapshot terakhir yang sukses diunggah (lewati upload bila tidak berubah) */
+  syncedHash: string;
+  lastClaimAt: number;
+  /** kode kebun teman → tanggal lokal (YYYY-MM-DD) terakhir diberi Like / dibantu siram */
+  likedOn: Record<string, string>;
+  wateredOn: Record<string, string>;
+}
+
 export interface MailItem {
   id: string;
   kind: MailKind;
@@ -165,6 +209,8 @@ export interface MailItem {
   day: number;
   read: boolean;
   createdAt: number;
+  /** v1.11: surat fitur baru → memicu Mail-First Spotlight & tombol "Tunjukkan Caranya" */
+  guide?: string;
 }
 
 export type QuestKind = 'plant' | 'water' | 'harvest' | 'serve' | 'earn' | 'clear';
@@ -187,18 +233,67 @@ export interface QuestBoard {
   bonusClaimed: boolean;
 }
 
-export type WorkerRole = 'planter' | 'waterer' | 'seller';
+export type WorkerRole = 'planter' | 'waterer' | 'seller' | 'harvester';
+/** v1.8 — level latihan kecepatan pekerja (Balai Pak Tani) */
+export type WorkerSpeedLevel = 1 | 2 | 3;
 export interface WorkerState {
   hired: boolean;
   /** false = sedang diistirahatkan pemain */
   active: boolean;
+  /** v1.8 — Lv. 1 normal · Lv. 2 +35% · Lv. 3 +75% gerak & aksi */
+  speedLevel: WorkerSpeedLevel;
 }
 export interface GameFlags {
   /** surat undangan Distrik Pertanian Pak Tani sudah dikirim */
   inviteSent: boolean;
   workerTutorialDone: boolean;
   districtVisited: boolean;
+  /** v1.8 — surat Rina si Pekerja Pemanen (Lv. 7) sudah dikirim */
+  harvesterInviteSent: boolean;
+  /** v1.9 — surat "Balai Tani: Toko Pupuk, Hewan & Kandang" (Lv. 3) sudah dikirim */
+  balaiMailSent: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// v1.9 — Pet, Kandang Ayam, statistik seumur permainan, Pencapaian
+// ---------------------------------------------------------------------------
+export type PetKind = 'kucing' | 'shiba';
+export interface PetState {
+  kind: PetKind;
+  name: string;
+  /** hari terakhir dielus (EXP hanya 1× sehari) */
+  lastPetDay: number;
+}
+export interface CoopState {
+  /** telur menunggu diambil di kandang */
+  eggs: number;
+  /** hari terakhir kandang bertelur */
+  lastEggDay: number;
+}
+export interface LifetimeStats {
+  /** jumlah aksi panen (pemain + Rina) */
+  harvestTimes: number;
+  /** total hasil per komoditas sepanjang permainan */
+  harvested: ProduceCounter;
+  /** komoditas yang pernah dipanen emas */
+  goldenEver: CropId[];
+  goldenTotal: number;
+  vipServed: number;
+  /** total koin yang pernah didapat (penjualan, tugas, hadiah) */
+  coinsEarned: number;
+  marketDaySales: number;
+}
+export type AchievementId =
+  | 'petani_pemula'
+  | 'tangan_emas'
+  | 'pengusaha_kios'
+  | 'favorit_vip'
+  | 'bos_pertanian'
+  | 'arsitek_kebun'
+  | 'sultan_tropis'
+  | 'penakluk_pasar_raya'
+  | 'kolektor_buah'
+  | 'sahabat_hewan';
 
 export interface PlayerProgress {
   coins: number;
@@ -224,6 +319,25 @@ export interface PlayerProgress {
   /** preferensi benih untuk Budi si Penanam */
   workerSeedPref: CropId | 'auto';
   flags: GameFlags;
+  // --- v1.9
+  /** bagian dari `harvest` yang berupa hasil Panen Emas (dijual 2,5×) */
+  goldenHarvest: CropCounter;
+  /** Telur Segar di keranjang */
+  eggs: number;
+  fertilizer: Record<FertilizerKind, number>;
+  pet: PetState | null;
+  coop: CoopState;
+  stats: LifetimeStats;
+  /** pencapaian yang hadiahnya sudah diklaim */
+  achClaimed: AchievementId[];
+  /** dekorasi eksklusif yang sudah terbuka */
+  decorUnlocked: DecorItemId[];
+  /** v1.10 — identitas Kunjungan Online (kode TA-XXXX + token pemilik) */
+  online: OnlineIdentity;
+  /** v1.11 — panduan fitur yang sudah selesai / dilewati (guideId → true) */
+  seenFeatureGuides: Record<string, boolean>;
+  /** v1.11 — versi migrasi panduan (0 = save lama, belum diturunkan dari progres) */
+  guideVersion: number;
 }
 
 export type TutorialStep =
@@ -280,7 +394,7 @@ export interface SaveGame {
   savedAt: number;
 }
 
-/** farm = kebun sendiri · town = Distrik Pasar Kota · district = Distrik Pertanian Pak Tani (Lv. 5) */
+/** farm = kebun sendiri · town = Distrik Pasar Kota · district = Distrik Pertanian Pak Tani (Lv. 3) */
 export type GameLocation = 'farm' | 'town' | 'district';
 
 export interface RecapData {
@@ -288,8 +402,10 @@ export interface RecapData {
   coins: number;
   harvested: number;
   customers: number;
-  sales: Array<{ cropId: CropId; qty: number; coins: number }>;
+  sales: Array<{ cropId: ProduceId; qty: number; coins: number }>;
   bonusExp: number;
+  /** v1.8 — bonus EXP bangun tidur dari Rumah Tier 2/3 (0 bila begadang / Tier 1) */
+  houseExp: number;
   levelBefore: number;
   expBefore: number;
   /** 'sleep' = tidur di rumah, 'natural' = begadang sampai 06:00 */
@@ -308,8 +424,10 @@ export type GameMode = 'play' | 'decor' | 'visit';
 export type NpcPhase = 'SPAWNING' | 'WALKING_TO_SLOT' | 'WAITING' | 'SERVED' | 'LEAVING';
 
 export interface NpcOrder {
-  cropId: CropId;
+  cropId: ProduceId;
   qty: number;
+  /** v1.9 — pesanan borongan VIP: jenis kedua */
+  extra?: { cropId: ProduceId; qty: number };
 }
 
 export interface NpcLook {
@@ -317,13 +435,18 @@ export interface NpcLook {
   pants: string;
   skin: string;
   hair: string;
-  hat: 'none' | 'cap' | 'straw' | 'scarf';
+  hat: 'none' | 'cap' | 'straw' | 'scarf' | 'chef' | 'sunhat';
   hatColor: string;
+  /** v1.9 — kacamata hitam (Turis Tropis VIP) */
+  glasses?: boolean;
+  /** v1.9 — motif kemeja bunga (Turis Tropis VIP) / celemek koki (Chef) */
+  outfit?: 'flowers' | 'apron';
 }
 
 export interface NpcState {
   id: string;
-  slot: 0 | 1 | 2;
+  /** indeks slot antrean 0–4 (Kios Tier 1: 3 slot · Tier 2: 4 · Tier 3: 5) */
+  slot: number;
   phase: NpcPhase;
   phaseStartedAt: number;
   spawnX: number;
@@ -334,6 +457,8 @@ export interface NpcState {
   unhappy: boolean;
   /** v1.6: berbalik pulang dari titik x ini di jalur (mis. hujan deras saat masih berjalan) */
   turnX?: number;
+  /** v1.9 — Pelanggan VIP (pesanan borongan 2 jenis, bayar 1,8×) */
+  vip?: 'chef' | 'tourist';
 }
 
 export type InteractionKind =
@@ -356,7 +481,9 @@ export type InteractionKind =
   | 'seed_shop'
   | 'upgrade_shop'
   | 'town_chat'
-  | 'talk_paktani';
+  | 'talk_paktani'
+  | 'pet'
+  | 'eggs';
 
 /** Peta tempat sebuah aksi kontekstual berlaku */
 export type InteractionScope = 'farm' | 'town' | 'visit' | 'district';
@@ -404,6 +531,7 @@ export interface Toast {
 }
 
 export type ModalId =
+  | 'featureGuides'
   | 'settings'
   | 'howToPlay'
   | 'pause'

@@ -16,6 +16,10 @@ import {
   DISTRICT_BOARD,
   TOWN_SHOP_FRONT_Z,
   WELL_RECT,
+  CROP_ORDER,
+  COOP_RECT,
+  basketCapacity,
+  orderFulfillable,
   cellIndex,
   inMap,
   isInsideFence,
@@ -24,6 +28,7 @@ import {
 import type { FarmData, GameLocation, GameMode, Interaction, InteractionKind, InteractionScope, NpcState, PlayerProgress, Screen } from '../types/game';
 import { cropProgress } from './CropMath';
 import { objectMapOf, rectDistance } from './FarmIndex';
+import { petRuntime } from './PetRuntime';
 import { playerRuntime } from './runtime';
 import { getActiveObstacles } from './Wilderness';
 
@@ -146,12 +151,26 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
       const open = ctx.progress.kioskOpen && !night;
       const waiting = ctx.npcs.filter((n) => n.phase === 'WAITING');
       if (open && waiting.length > 0) {
-        const canServe = waiting.some((n) => ctx.progress.harvest[n.order.cropId] >= n.order.qty);
+        const canServe = waiting.some((n) => orderFulfillable(ctx.progress, n.order));
         tier0.push({ d: dKiosk, it: make('serve', 'Layani Pelanggan', canServe, 23.5, 35, -6) });
       } else if (night) {
         tier0.push({ d: dKiosk, it: make('kiosk_toggle', 'Kios buka pukul 06:00', false, 23.5, 35, -9) });
       } else {
         tier0.push({ d: dKiosk, it: make('kiosk_toggle', open ? 'Tutup Kios' : 'Buka Kios', true, 23.5, 35, -9) });
+      }
+    }
+    // v1.9: Kandang Ayam — ambil telur
+    if (farm.coopBuilt) {
+      const dCoop = rectDistance(COOP_RECT, px, pz);
+      const eggs = ctx.progress.coop.eggs;
+      const ccx = (COOP_RECT.minX + COOP_RECT.maxX + 1) / 2;
+      const ccz = COOP_RECT.maxZ + 1;
+      if (eggs > 0 && dCoop <= R) {
+        const total = CROP_ORDER.reduce((a, c) => a + ctx.progress.harvest[c], 0) + ctx.progress.eggs;
+        const full = total >= basketCapacity(ctx.progress.level, ctx.farm.houseTier);
+        tier0.push({ d: dCoop, it: full ? make('eggs', 'Keranjang Penuh', false, ccx, ccz, -13) : make('eggs', `Ambil Telur (${eggs})`, true, ccx, ccz, -13) });
+      } else if (dCoop <= 0.75) {
+        tier0.push({ d: dCoop + 0.3, it: make('eggs', 'Telur muncul tiap pagi', false, ccx, ccz, -13) });
       }
     }
     const [rx, rz] = RESEARCH_BOARD_CELL;
@@ -177,6 +196,9 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
 
   // Tier 1: petak tanah & rintangan
   const now = Date.now();
+  // v1.8: keranjang berkapasitas → tombol Panen nonaktif (label jelas) saat penuh
+  const basketFull =
+    !isVisit && CROP_ORDER.reduce((a, c) => a + ctx.progress.harvest[c], 0) + ctx.progress.eggs >= basketCapacity(ctx.progress.level, ctx.farm.houseTier);
   const objMap = objectMapOf(farm.gridObjects);
   const obstacles = isVisit ? null : getActiveObstacles(farm.wilderness);
   const bounds = FENCE_LEVELS[farm.fenceLevel].bounds;
@@ -186,6 +208,16 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
   const cz = Math.floor(pz);
   let best: Candidate | null = null;
   let bestScore = Infinity;
+  // v1.9: Elus hewan peliharaan (bersaing dengan petak terdekat; sedikit diutamakan bila sedang dihadap)
+  const pet = ctx.progress.pet;
+  if (!isVisit && pet && petRuntime.active) {
+    const d = Math.hypot(petRuntime.x - px, petRuntime.z - pz);
+    if (d <= R - 0.2) {
+      const dot = d > 0.01 ? ((petRuntime.x - px) * fx + (petRuntime.z - pz) * fz) / d : 1;
+      best = make('pet', `Elus ${pet.name}`, true, petRuntime.x, petRuntime.z, -14);
+      bestScore = d - dot * 0.35 - 0.25;
+    }
+  }
   for (let z = cz - 2; z <= cz + 2; z++) {
     for (let x = cx - 2; x <= cx + 2; x++) {
       if (!inMap(x, z)) continue;
@@ -206,7 +238,7 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
         } else {
           const p = cropProgress(crop, now);
           if (p >= 1) {
-            if (!isVisit) cand = make('harvest', `Panen ${CROPS[crop.cropId].name}`, true, wx, wz, idx);
+            if (!isVisit) cand = basketFull ? make('harvest', 'Keranjang Penuh', false, wx, wz, idx) : make('harvest', `Panen ${CROPS[crop.cropId].name}`, true, wx, wz, idx);
           } else if (!crop.isWatered) {
             cand = isVisit
               ? make('help_water', 'Bantu Siram', true, wx, wz, idx)

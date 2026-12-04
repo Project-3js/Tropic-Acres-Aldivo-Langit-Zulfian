@@ -1,16 +1,19 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Coins, Gift, Moon, Sprout, Tractor, Trophy, Users, Wrench } from 'lucide-react';
-import { CROPS, LEVEL_COIN_REWARD, LEVEL_EXP, MAX_LEVEL, cropsUnlockedAt, levelForExp, levelProgress } from '../data/catalog';
+import { Coins, Egg, Gift, Home, Moon, ShoppingBasket, Sprout, Tractor, Trophy, Users, Wrench } from 'lucide-react';
+import { BASKET_PER_LEVEL, CROPS, HOUSE_TIERS, LEVEL_COIN_REWARD, LEVEL_EXP, MAX_LEVEL, cropsUnlockedAt, levelForExp, levelProgress, produceName } from '../data/catalog';
 import { useGameStore } from '../store/useGameStore';
 import { CropIcon } from './CropIcon';
-import { DISTRICT_UNLOCK_LEVEL } from '../data/workers';
+import { DISTRICT_OPEN_LEVEL, DISTRICT_UNLOCK_LEVEL, HARVESTER_UNLOCK_LEVEL } from '../data/workers';
+import { PET_UNLOCK_LEVEL } from '../data/pets';
+import { COOP_UNLOCK_LEVEL } from '../data/catalog';
 import { WoodButton } from './ModalShell';
 
 export const DailyRecapModal = () => {
   const recap = useGameStore((s) => s.recap);
   const finish = useGameStore((s) => s.finishRecap);
   if (!recap) return null;
-  const expAfter = recap.expBefore + recap.bonusExp;
+  const houseExp = recap.houseExp ?? 0;
+  const expAfter = recap.expBefore + recap.bonusExp + houseExp;
   const lvAfter = Math.min(MAX_LEVEL, levelForExp(expAfter));
   const from = levelProgress(recap.levelBefore, recap.expBefore) * 100;
   const to = lvAfter > recap.levelBefore ? 100 : levelProgress(recap.levelBefore, expAfter) * 100;
@@ -56,7 +59,7 @@ export const DailyRecapModal = () => {
                   <li key={s.cropId}>
                     <CropIcon crop={s.cropId} size={24} />
                     <span className="flex-1 font-extrabold">
-                      {CROPS[s.cropId].name} ×{s.qty}
+                      {produceName(s.cropId)} ×{s.qty}
                     </span>
                     <b>{s.coins.toLocaleString('id-ID')} Koin</b>
                   </li>
@@ -78,6 +81,11 @@ export const DailyRecapModal = () => {
                   transition={{ duration: 1.2, ease: 'easeOut', delay: 0.3 }}
                 />
               </span>
+              {houseExp > 0 && (
+                <div className="recap-house" data-tutorial-target="recap-house">
+                  <Home size={15} /> Bonus bangun tidur di rumah yang nyaman <b>+{houseExp} EXP</b>
+                </div>
+              )}
               <p className="text-[11px] font-bold text-[#8a5a33]">
                 25 EXP + 1 EXP per 20 koin pendapatan{lvAfter > recap.levelBefore ? ' · Kamu akan naik level!' : ''}
               </p>
@@ -138,14 +146,51 @@ export const LevelUpModal = () => {
                       <span className="text-xs font-extrabold">(+2 benih gratis!)</span>
                     </li>
                   )}
+                  {level <= 5 && (
+                    <li>
+                      <Wrench size={18} /> <span className="levelup-list__text">Upgrade karakter Lv. {level} kini tersedia di Bengkel Pasar Kota</span>
+                    </li>
+                  )}
                   <li>
-                    <Wrench size={18} /> <span className="levelup-list__text">Upgrade karakter Lv. {level} kini tersedia di Bengkel Pasar Kota</span>
+                    <ShoppingBasket size={18} /> <span className="levelup-list__text">Kapasitas Keranjang Panen +{BASKET_PER_LEVEL}</span>
                   </li>
+                  {level === HOUSE_TIERS[2].level && (
+                    <li>
+                      <Home size={18} />{' '}
+                      <span className="levelup-list__text">
+                        <b>Upgrade Bangunan Tier 2</b> (Rumah & Kios) terbuka di Bengkel Pasar Kota!
+                      </span>
+                    </li>
+                  )}
+                  {level === HARVESTER_UNLOCK_LEVEL && (
+                    <li>
+                      <Home size={18} />{' '}
+                      <span className="levelup-list__text">
+                        <b>Tier 3</b> terbuka: Vila Tropis & Pasar Mini Tropis. <b>Rina si Pemanen</b> siap direkrut di Balai Tani!
+                      </span>
+                    </li>
+                  )}
                   {level === DISTRICT_UNLOCK_LEVEL && (
                     <li>
                       <Tractor size={18} />{' '}
                       <span className="levelup-list__text">
-                        <b>Distrik Pertanian Pak Tani</b> terbuka! Rekrut pekerja kebun permanen.
+                        <b>Rekrut pekerja kebun permanen</b> kini terbuka di Balai Tani Pak Tani!
+                      </span>
+                    </li>
+                  )}
+                  {level === DISTRICT_OPEN_LEVEL && level === PET_UNLOCK_LEVEL && (
+                    <li>
+                      <Tractor size={18} />{' '}
+                      <span className="levelup-list__text">
+                        <b>Distrik Pertanian Pak Tani</b> terbuka (naik motor)! Toko Pupuk & adopsi hewan peliharaan di Balai Tani.
+                      </span>
+                    </li>
+                  )}
+                  {level === COOP_UNLOCK_LEVEL && (
+                    <li>
+                      <Egg size={18} />{' '}
+                      <span className="levelup-list__text">
+                        <b>Kandang Ayam</b> bisa dibeli di Balai Tani — telur segar tiap pagi!
                       </span>
                     </li>
                   )}

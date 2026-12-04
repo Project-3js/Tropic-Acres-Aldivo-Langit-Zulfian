@@ -13,8 +13,10 @@ import {
   isInsideFence,
   isKioskHours,
 } from '../data/catalog';
-import { useGameStore, type GameStore } from '../store/useGameStore';
+import { basketFull, useGameStore, type GameStore } from '../store/useGameStore';
+import { WORKER_ORDER, workerSpeedMult } from '../data/workers';
 import type { CropId, WorkerRole } from '../types/game';
+import { isRainy } from './Weather';
 import { cropProgress } from './CropMath';
 import { gridOccupancy } from './GridOccupancy';
 import { workerRuntime, type WorkerIcon, type WorkerRt } from './WorkerRuntime';
@@ -28,11 +30,15 @@ import { workerRuntime, type WorkerIcon, type WorkerRt } from './WorkerRuntime';
 //                   otomatis → ia berpatroli santai di dekat sumur & langsung menyiram lagi saat cerah.
 //   Joko (seller) : jaga kios 06:00–18:59 (juga saat gerimis/hujan), membuka kios tiap pagi bila ada
 //                   stok, melayani 1 pelanggan tiap ±2,5 dtk. Hanya berteduh saat hujan deras.
+//   Rina (harvester, v1.8): panen tanaman matang ±2,2 dtk/tanaman → keranjang pemain (+EXP, Tugas
+//                   Harian). Tetap bekerja saat gerimis & hujan (berpayung); istirahat bila keranjang penuh.
+// Latih Pekerja (Lv. 2/3): workerRuntime[role].speed mempercepat langkah & semua akumulator aksi.
 // Target sementara di-reset saat hari berganti, cuaca berubah, atau pemain pindah peta.
 // ============================================================================
 const PLANT_GAP_S = 2.7;
 const WATER_GAP_S = 2.0;
 const SERVE_GAP_S = 2.5;
+const HARVEST_GAP_S = 2.2;
 const WORK_S = 0.85;
 /** perkiraan waktu jalan + kerja; jeda antaraksi = GAP − ini */
 const TRAVEL_BUDGET_S = 1.4;
@@ -129,8 +135,13 @@ const targetValid = (s: GameStore, role: WorkerRole, cell: number, now: number):
   const o = s.farm.gridObjects.find((g) => cellIndex(g.x, g.z) === cell);
   if (!o || o.type !== 'soil') return false;
   if (role === 'planter') return !o.crop && s.plantGesture?.cell !== cell && s.seedTargetCell !== cell;
+  if (role === 'harvester') return !!o.crop && cropProgress(o.crop, now) >= 1;
   return !!o.crop && !o.crop.isWatered && cropProgress(o.crop, now) < 1;
 };
+
+type FieldRole = 'planter' | 'waterer' | 'harvester';
+const SHELTER_INDEX: Record<FieldRole, number> = { planter: 0, waterer: 1, harvester: 3 };
+const GAP_S: Record<FieldRole, number> = { planter: PLANT_GAP_S, waterer: WATER_GAP_S, harvester: HARVEST_GAP_S };
 
 const WELL_X = (WELL_RECT.minX + WELL_RECT.maxX + 1) / 2;
 const WELL_Z = (WELL_RECT.minZ + WELL_RECT.maxZ + 1) / 2;
@@ -148,12 +159,12 @@ const patrolPoint = (w: WorkerRt): { x: number; z: number } | null => {
   return null;
 };
 
-const fieldTick = (s: GameStore, role: 'planter' | 'waterer', w: WorkerRt, now: number, visible: boolean): void => {
+const fieldTick = (s: GameStore, role: FieldRole, w: WorkerRt, now: number, visible: boolean): void => {
   const weather = s.progress.weather.current;
   // HANYA hujan deras yang membuat pekerja berhenti & berteduh di teras rumah
   if (weather === 'hujan_deras') {
     if (w.activity !== 'shelter') {
-      const spot = WORKER_SHELTER_SPOTS[role === 'planter' ? 0 : 1];
+      const spot = WORKER_SHELTER_SPOTS[SHELTER_INDEX[role]];
       goTo(w, spot.x, spot.z, visible);
       w.activity = 'shelter';
       w.targetCell = -1;
@@ -191,15 +202,43 @@ const fieldTick = (s: GameStore, role: 'planter' | 'waterer', w: WorkerRt, now: 
   }
   if (w.activity === 'work') {
     if (w.workLeft > 0) return;
-    const ok = role === 'planter' ? w.cropId !== null && s.workerPlant(w.targetCell, w.cropId) : s.workerWater(w.targetCell);
+    const ok =
+      role === 'planter'
+        ? w.cropId !== null && s.workerPlant(w.targetCell, w.cropId)
+        : role === 'harvester'
+          ? s.workerHarvest(w.targetCell)
+          : s.workerWater(w.targetCell);
     if (ok) w.sinceAct = 0;
     w.activity = 'idle';
-    w.cooldown = Math.max(0.25, (role === 'planter' ? PLANT_GAP_S : WATER_GAP_S) - TRAVEL_BUDGET_S);
+    w.cooldown = Math.max(0.25, GAP_S[role] - TRAVEL_BUDGET_S);
     return;
   }
   if (w.cooldown > 0) return;
   w.idleFacing = Number.NaN;
   const bounds = FENCE_LEVELS[s.farm.fenceLevel].bounds;
+  if (role === 'harvester') {
+    // Keranjang penuh → istirahat sementara (status jelas di Kelola Pekerja)
+    if (basketFull(s)) {
+      rest(w, role, '⏸️ Keranjang penuh (jual dulu di kios)', 'basket', visible);
+      return;
+    }
+    const ripe = s.farm.gridObjects
+      .filter((o) => o.type === 'soil' && o.crop && isInsideFence(bounds, o.x, o.z) && cropProgress(o.crop, now) >= 1)
+      .map((o) => cellIndex(o.x, o.z));
+    const cell = nearest(w, ripe);
+    if (cell < 0) {
+      rest(w, role, '✅ Belum ada tanaman yang matang', 'ripe', visible);
+      return;
+    }
+    const crop = s.farm.gridObjects.find((o) => cellIndex(o.x, o.z) === cell)?.crop?.cropId ?? null;
+    goTo(w, cellX(cell) + 0.5, cellZ(cell) + 0.5, visible);
+    w.targetCell = cell;
+    w.cropId = crop;
+    w.activity = 'walk';
+    const name = crop ? CROPS[crop].name : 'tanaman';
+    setStatus(w, isRainy(weather) ? `🧺 Memanen ${name} (berpayung)` : `🧺 Sedang memanen ${name}`, 'none');
+    return;
+  }
   if (role === 'planter') {
     const seed = pickSeed(s);
     if (!seed) {
@@ -295,7 +334,7 @@ const sellerTick = (s: GameStore, w: WorkerRt, visible: boolean): void => {
   }
 };
 
-const ROLES: WorkerRole[] = ['planter', 'waterer', 'seller'];
+const ROLES: WorkerRole[] = WORKER_ORDER;
 
 export const workerBrainTick = (): void => {
   const s = useGameStore.getState();
@@ -317,6 +356,8 @@ export const workerBrainTick = (): void => {
     if (!st.hired) continue;
     const w = rt[role];
     if (!w.placed) rt.place(role, WORKER_HOME_SPOTS[role].x, WORKER_HOME_SPOTS[role].z);
+    // Latih Pekerja: pengali kecepatan dibaca ulang tiap tick (berlaku seketika setelah dilatih)
+    w.speed = workerSpeedMult(st.speedLevel);
     // Kebun tidak tampil → sisa jalur diselesaikan seketika agar pekerja tidak "macet"
     if (!visible && w.path.length > 0) {
       const last = w.path[w.path.length - 1];

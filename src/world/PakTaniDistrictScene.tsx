@@ -2,7 +2,7 @@ import { type ThreeEvent } from '@react-three/fiber';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { DISTRICT_CANDIDATE_SPOTS, DISTRICT_MOTOR, DISTRICT_PAKTANI } from '../data/catalog';
-import { WORKERS, WORKER_ORDER } from '../data/workers';
+import { WORKERS, WORKER_ORDER, workerUnlocked } from '../data/workers';
 import { useGameStore } from '../store/useGameStore';
 import { useFrameTask } from '../systems/FrameBus';
 import { cameraRuntime, playerRuntime } from '../systems/runtime';
@@ -222,9 +222,10 @@ const DistrictPakTani = () => {
   );
 };
 
-/** Calon pekerja di samping papan rekrutmen — hilang setelah direkrut */
+/** Calon pekerja di samping papan rekrutmen — hilang setelah direkrut (Rina: label 🔒 sampai Lv. 7) */
 const Candidate = memo(({ role, index }: { role: WorkerRole; index: number }) => {
   const hired = useGameStore((s) => s.progress.workers[role].hired);
+  const unlocked = useGameStore((s) => workerUnlocked(role, s.progress.level));
   const ref = useRef<THREE.Mesh>(null);
   const tagRef = useRef<THREE.Sprite>(null);
   const spot = DISTRICT_CANDIDATE_SPOTS[index];
@@ -262,7 +263,7 @@ const Candidate = memo(({ role, index }: { role: WorkerRole; index: number }) =>
       <sprite
         ref={tagRef}
         position={[spot.x, 1.8, spot.z]}
-        material={nameTag(role, def.name, def.title, def.accent)}
+        material={unlocked ? nameTag(role, def.name, def.title, def.accent) : nameTag(`${role}:lock`, def.name, `Terbuka di Lv. ${def.unlockLevel}`, '#8A7D68')}
         scale={[0.6 * TAG_ASPECT, 0.6, 1]}
         center={CENTER_BOTTOM}
         renderOrder={20}

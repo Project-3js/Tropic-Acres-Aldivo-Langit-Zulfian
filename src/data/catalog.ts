@@ -1,4 +1,7 @@
+import { freshOnlineIdentity } from '../services/onlineIdentity';
 import type {
+  BuildingKind,
+  BuildingTier,
   CanopyColorDef,
   DailyStats,
   MarketTrend,
@@ -18,6 +21,10 @@ import type {
   ObstacleKind,
   PlayerProgress,
   Rotation,
+  FertilizerKind,
+  ProduceCounter,
+  ProduceId,
+  NpcOrder,
 } from '../types/game';
 
 // ============================================================================
@@ -64,10 +71,11 @@ export const cropsUnlockedAt = (level: number): CropId[] => CROP_ORDER.filter((c
 // ============================================================================
 // Level, EXP, upgrade, jam, tren pasar
 // ============================================================================
-export const MAX_LEVEL = 5;
+/** v1.8: batas level naik dari 5 → 8 (Tier 3 bangunan & Rina terbuka di Lv. 7) */
+export const MAX_LEVEL = 8;
 /** EXP kumulatif yang dibutuhkan untuk MENCAPAI level i */
-export const LEVEL_EXP = [0, 0, 100, 260, 520, 900];
-export const LEVEL_COIN_REWARD: Record<number, number> = { 2: 150, 3: 300, 4: 500, 5: 800 };
+export const LEVEL_EXP = [0, 0, 100, 260, 520, 900, 1400, 2000, 2800];
+export const LEVEL_COIN_REWARD: Record<number, number> = { 2: 150, 3: 300, 4: 500, 5: 800, 6: 1000, 7: 1400, 8: 2000 };
 export const levelForExp = (exp: number): number => {
   let lv = 1;
   for (let i = 2; i <= MAX_LEVEL; i++) if (exp >= LEVEL_EXP[i]) lv = i;
@@ -134,6 +142,141 @@ export const generateTrends = (level: number, avoid: CropId[] = []): CropId[] =>
   return picked;
 };
 
+// ============================================================================
+// v1.8 — Upgrade Bangunan (Bengkel Pasar Kota): Rumah & Kios Tier 1 → 3
+// ============================================================================
+export interface BuildingTierDef {
+  tier: BuildingTier;
+  name: string;
+  /** biaya untuk MENCAPAI tier ini (Tier 1 = bawaan) */
+  cost: number;
+  /** syarat Level Pemain */
+  level: number;
+  /** ringkasan model 3D */
+  look: string;
+  /** daftar bonus singkat untuk kartu UI */
+  perks: string[];
+}
+export const HOUSE_TIERS: Record<BuildingTier, BuildingTierDef & { basketBonus: number; wakeExp: number; comfortSpeed: number }> = {
+  1: { tier: 1, name: 'Rumah Kebun', cost: 0, level: 1, basketBonus: 0, wakeExp: 0, comfortSpeed: 1, look: 'Rumah kayu sederhana beratap genteng.', perks: ['Tempat tidur & ganti hari'] },
+  2: {
+    tier: 2,
+    name: 'Rumah Asri',
+    cost: 1200,
+    level: 4,
+    basketBonus: 20,
+    wakeExp: 15,
+    comfortSpeed: 1,
+    look: 'Atap rapi bercerobong, teras kayu lebih luas, jendela berbingkai & pot bunga.',
+    perks: ['Keranjang Panen +20', '+15 EXP tiap bangun tidur'],
+  },
+  3: {
+    tier: 3,
+    name: 'Vila Tropis',
+    cost: 3000,
+    level: 7,
+    basketBonus: 50,
+    wakeExp: 40,
+    comfortSpeed: 1.2,
+    look: 'Atap tropis bertingkat, beranda berpagar, aksen batu alam & lampu teras hangat.',
+    perks: ['Keranjang Panen +50', '+40 EXP tiap bangun tidur', 'Gerak +20% di sekitar rumah'],
+  },
+};
+export const KIOSK_TIERS: Record<BuildingTier, BuildingTierDef & { slots: number; priceBonus: number }> = {
+  1: { tier: 1, name: 'Kios Kayu', cost: 0, level: 1, slots: 3, priceBonus: 0, look: 'Kios kayu standar bertenda garis.', perks: ['3 slot antrean pelanggan'] },
+  2: {
+    tier: 2,
+    name: 'Kios Buah Lebar',
+    cost: 1500,
+    level: 4,
+    slots: 4,
+    priceBonus: 0.1,
+    look: 'Lebih lebar, meja peti buah lebih penuh, papan nama berbingkai & lampu kios.',
+    perks: ['4 slot antrean pelanggan', '+10% harga jual permanen'],
+  },
+  3: {
+    tier: 3,
+    name: 'Pasar Mini Tropis',
+    cost: 3500,
+    level: 7,
+    slots: 5,
+    priceBonus: 0.25,
+    look: 'Tenda ganda berhias (ikut warna tema), rak bertingkat & lampu gantung malam.',
+    perks: ['5 slot antrean pelanggan', '+25% harga jual permanen'],
+  },
+};
+export const BUILDING_INFO: Record<BuildingKind, { label: string; tiers: Record<BuildingTier, BuildingTierDef> }> = {
+  house: { label: 'Rumah', tiers: HOUSE_TIERS },
+  kiosk: { label: 'Kios', tiers: KIOSK_TIERS },
+};
+export const clampTier = (v: number): BuildingTier => (v >= 3 ? 3 : v <= 1 ? 1 : 2);
+
+/** Kapasitas Keranjang Panen: 40 + 10 × Level Pemain + bonus Rumah (Tier 2 +20 · Tier 3 +50) */
+export const BASKET_BASE = 40;
+export const BASKET_PER_LEVEL = 10;
+export const basketCapacity = (level: number, houseTier: BuildingTier): number => BASKET_BASE + BASKET_PER_LEVEL * level + HOUSE_TIERS[houseTier].basketBonus;
+export const kioskSlotCount = (tier: BuildingTier): number => KIOSK_TIERS[tier].slots;
+export const kioskPriceMult = (tier: BuildingTier): number => 1 + KIOSK_TIERS[tier].priceBonus;
+/** Harga jual efektif di kios sendiri (tren × bonus kios) */
+export const kioskPrice = (crop: CropId, trend: MarketTrend, tier: BuildingTier): number => Math.round(trendPrice(crop, trend) * kioskPriceMult(tier));
+
+// ============================================================================
+// v1.9 — Produk (9 komoditas + Telur), Panen Emas, Pupuk, Hari Pasar Raya, VIP
+// ============================================================================
+export const EGG_PRICE = 45;
+export const EGG_COLOR = '#F3E2C3';
+export const PRODUCE_ORDER: ProduceId[] = ['wortel', 'tomat', 'kubis', 'jeruk', 'semangka', 'apel', 'buah_naga', 'mangga', 'kelapa', 'telur'];
+export const produceName = (id: ProduceId): string => (id === 'telur' ? 'Telur Segar' : CROPS[id].name);
+/** nama pendek untuk balon pesanan & daftar ringkas */
+export const produceShortName = (id: ProduceId): string => (id === 'telur' ? 'Telur' : CROPS[id].name);
+export const produceBasePrice = (id: ProduceId): number => (id === 'telur' ? EGG_PRICE : CROPS[id].sellPrice);
+export const produceColor = (id: ProduceId): string => (id === 'telur' ? '#E9C46A' : CROPS[id].color);
+export const emptyProduceCounter = (): ProduceCounter => ({ ...emptyCropCounter(), telur: 0 });
+/** stok siap jual (emas sudah termasuk di dalam harvest[c]) */
+export const stockOf = (p: Pick<PlayerProgress, 'harvest' | 'eggs'>, id: ProduceId): number => (id === 'telur' ? p.eggs : p.harvest[id]);
+export const orderLines = (o: NpcOrder): Array<{ cropId: ProduceId; qty: number }> => (o.extra ? [{ cropId: o.cropId, qty: o.qty }, o.extra] : [{ cropId: o.cropId, qty: o.qty }]);
+/** Pesanan (biasa / VIP borongan) bisa dipenuhi dari keranjang */
+export const orderFulfillable = (p: Pick<PlayerProgress, 'harvest' | 'eggs'>, o: NpcOrder): boolean => orderLines(o).every((l) => stockOf(p, l.cropId) >= l.qty);
+
+/** Panen Emas: peluang alami 10%, 45% dengan Pupuk Emas; dijual 2,5× */
+export const GOLD_CHANCE = 0.1;
+export const GOLD_CHANCE_FERT = 0.45;
+export const GOLD_PRICE_MULT = 2.5;
+
+export interface FertilizerDef {
+  kind: FertilizerKind;
+  name: string;
+  price: number;
+  /** percepatan tumbuh (0,45 = +45%) */
+  boost: number;
+  description: string;
+  color: string;
+}
+export const FERTILIZERS: Record<FertilizerKind, FertilizerDef> = {
+  subur: { kind: 'subur', name: 'Pupuk Subur', price: 35, boost: 0.45, description: 'Tanaman tumbuh +45% lebih cepat.', color: '#43A047' },
+  emas: { kind: 'emas', name: 'Pupuk Emas', price: 80, boost: 0.25, description: 'Tumbuh +25% lebih cepat & peluang Panen Emas naik ke 45%.', color: '#F59E0B' },
+};
+export const FERTILIZER_ORDER: FertilizerKind[] = ['subur', 'emas'];
+
+/** Hari Pasar Raya: setiap kelipatan 7 hari */
+export const isMarketDay = (day: number): boolean => day > 0 && day % 7 === 0;
+export const MARKET_DAY_PRICE_BONUS = 0.25;
+export const MARKET_DAY_SPAWN_FACTOR = 1.4;
+export const VIP_START_DAY = 3;
+export const VIP_CHANCE = 0.2;
+export const VIP_CHANCE_MARKET = 0.35;
+export const VIP_PAY_MULT = 1.8;
+export const VIP_BONUS_EXP = 25;
+
+/** Kandang Ayam (Lv. 4, 500 Koin) — 2×4 petak di samping kanan rumah (antara rumah & sumur) */
+export const COOP_RECT = { minX: 19, maxX: 20, minZ: 22, maxZ: 25 };
+export const COOP_COST = 500;
+export const COOP_UNLOCK_LEVEL = 4;
+export const COOP_EGGS_MAX = 12;
+/** titik berdiri untuk "Ambil Telur" (depan kandang) */
+export const COOP_FRONT = { x: 20, z: 26.4 };
+export const inCoopRect = (x: number, z: number): boolean => x >= COOP_RECT.minX && x <= COOP_RECT.maxX && z >= COOP_RECT.minZ && z <= COOP_RECT.maxZ;
+
 export const emptyDailyStats = (): DailyStats => ({ coins: 0, harvested: 0, customers: 0, exp: 0, sales: {} });
 
 export const emptyCropCounter = (): CropCounter => ({
@@ -152,6 +295,33 @@ export const emptyCropCounter = (): CropCounter => ({
 // Katalog Dekorasi (Mode Dekor UGC)
 // ============================================================================
 export const DECOR_ITEMS: Record<DecorItemId, DecorDef> = {
+  trophy_gold: {
+    id: 'trophy_gold',
+    name: 'Piala Panen Emas',
+    tab: 'decor',
+    price: 0,
+    blocksMovement: true,
+    description: 'Hadiah Pencapaian "Tangan Emas"',
+    exclusive: 'tangan_emas',
+  },
+  golden_statue: {
+    id: 'golden_statue',
+    name: 'Patung Nanas Emas',
+    tab: 'decor',
+    price: 0,
+    blocksMovement: true,
+    description: 'Hadiah Pencapaian "Favorit VIP"',
+    exclusive: 'favorit_vip',
+  },
+  mini_fountain: {
+    id: 'mini_fountain',
+    name: 'Air Mancur Mini Tropis',
+    tab: 'decor',
+    price: 0,
+    blocksMovement: true,
+    description: 'Hadiah Pencapaian "Arsitek Kebun"',
+    exclusive: 'arsitek_kebun',
+  },
   soil: { id: 'soil', name: 'Petak Tanah', tab: 'garden', price: 15, blocksMovement: false, description: 'Lahan siap tanam' },
   sprinkler: { id: 'sprinkler', name: 'Sprinkler Otomatis', tab: 'garden', price: 180, blocksMovement: true, description: 'Menyiram 8 petak di sekitarnya tiap 4 detik' },
   pipe: { id: 'pipe', name: 'Saluran Air', tab: 'garden', price: 25, blocksMovement: false, description: 'Parit kecil berair jernih' },
@@ -167,7 +337,7 @@ export const DECOR_ITEMS: Record<DecorItemId, DecorDef> = {
 
 export const DECOR_ORDER: Record<'garden' | 'decor', DecorItemId[]> = {
   garden: ['soil', 'sprinkler', 'pipe'],
-  decor: ['path_wood', 'path_stone', 'bamboo_fence', 'lantern', 'bench', 'mini_pond', 'fruit_rack', 'coconut_cart'],
+  decor: ['path_wood', 'path_stone', 'bamboo_fence', 'lantern', 'bench', 'mini_pond', 'fruit_rack', 'coconut_cart', 'trophy_gold', 'golden_statue', 'mini_fountain'],
 };
 
 export const CANOPY_COLORS: CanopyColorDef[] = [
@@ -267,11 +437,16 @@ export const STARTER_SOIL_CELLS: Array<[number, number]> = [
 ];
 
 export const ROAD = { minZ: 35, maxZ: 38 };
-/** Slot antrean dibuat lebih lega (±1,9 unit) agar balon pesanan tidak saling menumpuk */
+/**
+ * Slot antrean dibuat lega (±1,9 unit) agar balon pesanan tidak saling menumpuk.
+ * Slot 0–2 di depan kios (Tier 1), slot 3–4 berjajar lurus ke kanan (Kios Tier 2 & 3).
+ */
 export const QUEUE_SLOTS: Array<{ x: number; z: number }> = [
   { x: 21.6, z: 36.6 },
   { x: 23.5, z: 36.6 },
   { x: 25.4, z: 36.6 },
+  { x: 27.3, z: 36.6 },
+  { x: 29.2, z: 36.6 },
 ];
 /**
  * Tinggi balon pesanan: stagger per slot. Karena antrean tampil DIAGONAL di kamera isometrik,
@@ -325,7 +500,7 @@ export const TOWN_SHOPS: TownShopDef[] = [
   {
     kind: 'toy',
     name: 'Toko Mainan Ceria',
-    keeper: 'Kak Rina',
+    keeper: 'Kak Dewi',
     minX: 22,
     maxX: 25,
     lines: ['Bebek karet ini paling laris minggu ini!', 'Anak-anak suka balok warna-warni. Mirip petak kebunmu!', 'Mampir lagi kalau sudah panen besar, ya!'],
@@ -394,7 +569,7 @@ export const FARM_ARRIVE_PATH: TravelPath = [
 export const FARM_MOTOR_HEADING = Math.atan2(16 - 15.4, 34.5 - 37.4);
 
 // ============================================================================
-// Distrik Pertanian Pak Tani (terbuka di Lv. 5) — dipasang di ruang dunia yang sama
+// Distrik Pertanian Pak Tani (terbuka di Lv. 3; rekrut pekerja Lv. 5) — dipasang di ruang dunia yang sama
 // dengan kebun/kota; hanya visibilitas grupnya yang ditukar (Canvas tidak di-unmount).
 // Sama seperti Pasar Kota, distrik ini ada di sebelah KIRI kebun: tiba dari ujung kiri jalan.
 // ============================================================================
@@ -406,6 +581,7 @@ export const DISTRICT_CANDIDATE_SPOTS: Array<{ x: number; z: number }> = [
   { x: 24.6, z: 21.2 },
   { x: 25.7, z: 20.8 },
   { x: 26.8, z: 21.2 },
+  { x: 27.9, z: 20.8 }, // v1.8 — Rina si Pemanen
 ];
 export const DISTRICT_HALL: CellRect = { minX: 16, maxX: 23, minZ: 12, maxZ: 19 };
 export const DISTRICT_WALK: CellRect = { minX: 6, maxX: 33, minZ: 12, maxZ: 29 };
@@ -434,12 +610,14 @@ export const WORKER_HOME_SPOTS = {
   planter: { x: 14.6, z: 27.4 },
   waterer: { x: 19.4, z: 27.4 },
   seller: { x: 23.5, z: 34.15 },
+  harvester: { x: 23.4, z: 27.5 },
 } as const;
-/** Teras rumah untuk berteduh saat hujan deras */
+/** Teras rumah untuk berteduh saat hujan deras (Budi, Siti, Joko, Rina) */
 export const WORKER_SHELTER_SPOTS = [
   { x: 16.4, z: 26.5 },
   { x: 17.6, z: 26.5 },
   { x: 18.7, z: 26.6 },
+  { x: 15.4, z: 26.55 },
 ];
 /** Joko beristirahat di sini di luar jam kios (dekat rumah) */
 export const WORKER_SELLER_REST = { x: 21.2, z: 27.2 };
@@ -506,12 +684,25 @@ export const createStarterProgress = (): PlayerProgress => {
     mail: [],
     quests: null,
     workers: {
-      planter: { hired: false, active: true },
-      waterer: { hired: false, active: true },
-      seller: { hired: false, active: true },
+      planter: { hired: false, active: true, speedLevel: 1 },
+      waterer: { hired: false, active: true, speedLevel: 1 },
+      seller: { hired: false, active: true, speedLevel: 1 },
+      harvester: { hired: false, active: true, speedLevel: 1 },
     },
     workerSeedPref: 'auto',
-    flags: { inviteSent: false, workerTutorialDone: false, districtVisited: false },
+    flags: { inviteSent: false, workerTutorialDone: false, districtVisited: false, harvesterInviteSent: false, balaiMailSent: false },
+    goldenHarvest: emptyCropCounter(),
+    eggs: 0,
+    fertilizer: { subur: 0, emas: 0 },
+    pet: null,
+    coop: { eggs: 0, lastEggDay: 0 },
+    stats: { harvestTimes: 0, harvested: emptyProduceCounter(), goldenEver: [], goldenTotal: 0, vipServed: 0, coinsEarned: 0, marketDaySales: 0 },
+    achClaimed: [],
+    decorUnlocked: [],
+    // v1.10: kebun baru langsung punya kode pendek TA-XXXX & token pemilik
+    online: freshOnlineIdentity(),
+    seenFeatureGuides: {},
+    guideVersion: 1,
   };
 };
 
@@ -534,6 +725,9 @@ export const createStarterFarm = (farmName: string): FarmData => {
     farmName: farmName.trim() || 'Kebun Ceria',
     ownerName: 'Kamu',
     fenceLevel: 1,
+    houseTier: 1,
+    kioskTier: 1,
+    coopBuilt: false,
     marketZone: { canopyColorHex: CANOPY_COLORS[1].hex },
     wilderness: { seed: (now % 100000) + 1337, clearedCells: [] },
     gridObjects,
@@ -552,6 +746,10 @@ interface PresetBuilder {
   farmName: string;
   ownerName: string;
   level: FenceLevel;
+  /** v1.8 — pamer bangunan ter-upgrade di kebun komunitas */
+  houseTier: BuildingTier;
+  kioskTier: BuildingTier;
+  coopBuilt?: boolean;
   canopyColorHex: string;
   seed: number;
   likes: number;
@@ -573,6 +771,8 @@ export const COMMUNITY_PRESETS: PresetBuilder[] = [
     farmName: 'Kebun Nusantara',
     ownerName: 'Bu Sari',
     level: 2,
+    houseTier: 2,
+    kioskTier: 2,
     canopyColorHex: '#E63946',
     seed: 4242,
     likes: 128,
@@ -606,6 +806,9 @@ export const COMMUNITY_PRESETS: PresetBuilder[] = [
     farmName: 'Taman Kelapa Bali',
     ownerName: 'Pak Made',
     level: 3,
+    houseTier: 3,
+    kioskTier: 3,
+    coopBuilt: true,
     canopyColorHex: '#2A9D8F',
     seed: 9001,
     likes: 245,
@@ -648,6 +851,8 @@ export const COMMUNITY_PRESETS: PresetBuilder[] = [
     farmName: 'Pasar Naga Jaya',
     ownerName: 'Koh Ahong',
     level: 2,
+    houseTier: 1,
+    kioskTier: 3,
     canopyColorHex: '#8338EC',
     seed: 777,
     likes: 87,
@@ -679,6 +884,7 @@ export const buildPresetFarm = (p: PresetBuilder, now: number): FarmData => {
   let counter = 0;
   const put: PresetPut = (type, x, z, opts) => {
     if (!isInsideFence(bounds, x, z)) return;
+    if (p.coopBuilt && inCoopRect(x, z)) return; // area Kandang Ayam
     const idx = cellIndex(x, z);
     if (RESERVED_CELLS.has(idx) || taken.has(idx)) return;
     taken.add(idx);
@@ -706,6 +912,9 @@ export const buildPresetFarm = (p: PresetBuilder, now: number): FarmData => {
     farmName: p.farmName,
     ownerName: p.ownerName,
     fenceLevel: p.level,
+    houseTier: p.houseTier,
+    kioskTier: p.kioskTier,
+    coopBuilt: Boolean(p.coopBuilt),
     marketZone: { canopyColorHex: p.canopyColorHex },
     wilderness: { seed: p.seed, clearedCells: [] },
     gridObjects: objects,

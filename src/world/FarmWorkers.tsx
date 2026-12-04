@@ -32,6 +32,8 @@ const ICON_TEXT: Record<Exclude<WorkerIcon, 'none'>, string> = {
   stock: 'Stok habis',
   pause: 'Istirahat',
   tutorial: 'Tunggu tutorial',
+  basket: 'Keranjang penuh',
+  ripe: 'Belum ada matang',
 };
 
 const drawIcon = (ctx: CanvasRenderingContext2D, icon: Exclude<WorkerIcon, 'none'>, cx: number, cy: number) => {
@@ -128,6 +130,51 @@ const drawIcon = (ctx: CanvasRenderingContext2D, icon: Exclude<WorkerIcon, 'none
     ctx.arc(8, -5, 13, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
+  } else if (icon === 'basket') {
+    // keranjang penuh buah
+    ctx.fillStyle = '#B07A45';
+    ctx.beginPath();
+    ctx.moveTo(-18, -2);
+    ctx.lineTo(18, -2);
+    ctx.lineTo(13, 18);
+    ctx.lineTo(-13, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#7C4A21';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -2, 15, Math.PI, 0);
+    ctx.stroke();
+    [['#E8372C', -9, -8], ['#FF8A1F', 1, -11], ['#9BD770', 10, -7], ['#FFC83D', -3, -4]].forEach(([c, x, y]) => {
+      ctx.fillStyle = c as string;
+      ctx.beginPath();
+      ctx.arc(x as number, y as number, 6, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (icon === 'ripe') {
+    // tanaman masih tumbuh + jam pasir kecil
+    ctx.strokeStyle = '#2F8F4E';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-6, 18);
+    ctx.lineTo(-6, -2);
+    ctx.stroke();
+    ctx.fillStyle = '#43A047';
+    ctx.beginPath();
+    ctx.ellipse(-12, -4, 7, 4, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(0, -8, 7, 4, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#C9A66B';
+    ctx.beginPath();
+    ctx.moveTo(6, -14);
+    ctx.lineTo(20, -14);
+    ctx.lineTo(13, -2);
+    ctx.closePath();
+    ctx.moveTo(6, 10);
+    ctx.lineTo(20, 10);
+    ctx.lineTo(13, -2);
+    ctx.closePath();
+    ctx.fill();
   } else if (icon === 'tutorial') {
     ctx.fillStyle = '#FFC83D';
     ctx.beginPath();
@@ -205,7 +252,8 @@ const Worker = memo(({ role }: { role: WorkerRole }) => {
       const dx = p.x - w.x;
       const dz = p.z - w.z;
       const d = Math.hypot(dx, dz);
-      const step = SPEED * dt;
+      // Latih Pekerja: langkah ×1,35 (Lv. 2) / ×1,75 (Lv. 3)
+      const step = SPEED * w.speed * dt;
       if (d <= step || d < 0.02) {
         w.x = p.x;
         w.z = p.z;
@@ -223,7 +271,7 @@ const Worker = memo(({ role }: { role: WorkerRole }) => {
     }
     // --- animasi: langkah bergoyang, membungkuk saat bekerja
     const working = w.animLeft > 0 || w.activity === 'work';
-    if (moving) phase.current += dt * 10;
+    if (moving) phase.current += dt * 10 * w.speed;
     const sw = moving ? Math.sin(phase.current) : 0;
     const t = state.clock.elapsedTime;
     const bend = working ? 0.22 + Math.sin(t * 9) * 0.06 : 0;
@@ -236,6 +284,7 @@ const Worker = memo(({ role }: { role: WorkerRole }) => {
       const fz = w.z + Math.cos(w.facing) * 0.45;
       if (role === 'waterer') emitParticles('water', fx, 0.35, fz, 4, 0.16);
       else if (role === 'planter') emitParticles('dirt', fx, 0.15, fz, 5, 0.2);
+      else if (role === 'harvester') emitParticles('leaf', fx, 0.4, fz, 4, 0.22);
       else emitParticles('coin', w.x, 1.2, w.z + 0.6, 2, 0.15);
     }
     // --- payung (gerimis/hujan) & gelembung status

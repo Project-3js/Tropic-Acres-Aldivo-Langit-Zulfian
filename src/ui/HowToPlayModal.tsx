@@ -18,7 +18,12 @@ import {
   Maximize,
   MousePointerClick,
   Paintbrush,
+  PawPrint,
   Pause,
+  PartyPopper,
+  Sparkles,
+  Star,
+  Trophy,
   Plus,
   ShoppingBasket,
   Sprout,
@@ -38,10 +43,14 @@ const TIPS: Array<{ icon: ReactNode; title: string; text: string; tint: string }
   { icon: <Droplets size={22} />, title: 'Siram (tahan)', text: 'Ambil air di Sumur, lalu tahan tombol Siram. Tanaman tersiram tumbuh 3× lebih cepat.', tint: '#E3F6FC' },
   { icon: <BedDouble size={22} />, title: 'Tidur = Hari Baru', text: 'Tidur menutup hari: rekap penghasilan & bonus EXP, lalu lanjut ke pukul 06:00 esok hari.', tint: '#ECEBFB' },
   { icon: <Store size={22} />, title: 'Kios 06–19', text: 'Buka kios setelah panen. Jam berjalan 24 jam; kios tutup otomatis pukul 19:00.', tint: '#FFF1DA' },
-  { icon: <Wrench size={22} />, title: 'Level & Upgrade', text: 'Naik level membuka benih baru. Upgrade kecepatan & ember di Bengkel.', tint: '#F6EBDD' },
+  { icon: <Wrench size={22} />, title: 'Level & Upgrade', text: 'Naik level membuka benih baru. Di Bengkel: upgrade karakter & Upgrade Bangunan (Rumah/Kios Tier 2 di Lv. 4, Tier 3 di Lv. 7).', tint: '#F6EBDD' },
   { icon: <Axe size={22} />, title: 'Perluas lahan', text: 'Papan dekat gerbang memperluas pagar. Hutan baru dibersihkan manual.', tint: '#F6EBDD' },
   { icon: <Paintbrush size={22} />, title: 'Mode Dekor', text: 'Pasang sprinkler, lentera, jalan setapak, dan ganti warna tenda kios.', tint: '#FDEAF0' },
   { icon: <Heart size={22} />, title: 'Kunjungi', text: 'Mampir ke kebun tetangga, bantu siram, dan beri Like.', tint: '#FDE4E4' },
+  { icon: <Sparkles size={22} />, title: 'Panen Emas ✨', text: 'Tanaman matang berpeluang 10% jadi emas (45% dengan Pupuk Emas). Hasil emas laku 2,5× lipat.', tint: '#FFF4CF' },
+  { icon: <Star size={22} />, title: 'Pelanggan VIP', text: 'Mulai Hari ke-3: Chef & Turis memesan 2 jenis sekaligus, membayar 1,8× + 25 EXP.', tint: '#FFF1DA' },
+  { icon: <PartyPopper size={22} />, title: 'Hari Pasar Raya', text: 'Tiap 7 hari: pelanggan lebih ramai, VIP lebih sering & semua penjualan kios +25%.', tint: '#FDEAF0' },
+  { icon: <PawPrint size={22} />, title: 'Hewan & Kandang', text: 'Di Balai Tani (Lv. 3+): adopsi kucing/anjing (elus = +10% jalan) & Kandang Ayam (Lv. 4) bertelur tiap pagi.', tint: '#E9F7DF' },
 ];
 
 /** Glosarium visual: setiap elemen HUD + 1 kalimat fungsi */
@@ -51,10 +60,12 @@ const GLOSSARY: Array<{ icon: ReactNode; name: string; text: string }> = [
   { icon: <CloudRain size={18} />, name: 'Cuaca', text: 'Ikon di jam. Hujan menyiram seluruh kebun otomatis; hujan deras membuat warga tetap di rumah.' },
   { icon: <CoinIcon size={18} />, name: 'Koin', text: 'Untuk benih, upgrade karakter, perluas lahan, bersihkan lahan & rekrut pekerja.' },
   { icon: <Droplets size={18} />, name: 'Air', text: 'Isi ember di Sumur. Tiap siraman memakai 1 air.' },
-  { icon: <ShoppingBasket size={18} />, name: 'Keranjang', text: 'Ketuk untuk melihat hasil panen & stok benih per komoditas.' },
+  { icon: <ShoppingBasket size={18} />, name: 'Keranjang', text: 'Isi/kapasitas panen (naik tiap level & dengan upgrade Rumah). Penuh = jual dulu di kios. Ketuk untuk rinciannya.' },
   { icon: <Mail size={18} />, name: 'Surat', text: 'Surat pagi dari Pak Tani berisi 3 tugas harian; titik merah = surat baru.' },
-  { icon: <ClipboardList size={18} />, name: 'Tugas', text: 'Progres 3 tugas harian; klaim hadiah Koin & EXP + bonus bila ketiganya selesai.' },
-  { icon: <HardHat size={18} />, name: 'Pekerja', text: 'Muncul setelah merekrut di Distrik Pak Tani (Lv. 5): atur benih & status kerja.' },
+  { icon: <ClipboardList size={18} />, name: 'Tugas', text: '3 tab: Quest Harian (klaim Koin & EXP), Buku Panen (koleksi hasil panen), Pencapaian (hadiah besar & dekorasi eksklusif). Badge hijau = siap diklaim.' },
+  { icon: <HardHat size={18} />, name: 'Pekerja', text: 'Muncul setelah merekrut di Balai Tani (Lv. 5; Rina si Pemanen Lv. 7): status, level kecepatan & Aktif/Istirahat.' },
+  { icon: <Sparkles size={18} />, name: 'Pupuk', text: 'Muncul di atas tombol Benih bila punya pupuk (beli di Balai Tani). Ketuk dekat tanaman yang tumbuh; ⇄ ganti jenis.' },
+  { icon: <Trophy size={18} />, name: '🎪 Pasar Raya', text: 'Badge di pil jam saat Hari Pasar Raya — ketuk pil jam untuk info bonusnya.' },
   { icon: <BarChart3 size={18} />, name: 'Riset', text: 'Tren hari ini & besok. Komoditas tren dijual ×1,5; titik oranye = tren baru.' },
   { icon: <MapIcon size={18} />, name: 'Main · Dekor · Kunjungi', text: 'Bertani, menghias kebun, atau mampir ke kebun tetangga.' },
   { icon: <Plus size={18} />, name: 'Zoom + / −', text: 'Perbesar atau perkecil tampilan (juga cubit 2 jari / scroll mouse).' },
@@ -96,6 +107,11 @@ export const HowToPlayModal = () => {
       z={85}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {screen === 'PLAYING' && (
+            <WoodButton variant="sky" onClick={() => useGameStore.getState().openModal('featureGuides')} guideId="howto-feature-guides">
+              Panduan Fitur
+            </WoodButton>
+          )}
           <WoodButton variant="cream" onClick={() => close('howToPlay')}>
             Mengerti
           </WoodButton>

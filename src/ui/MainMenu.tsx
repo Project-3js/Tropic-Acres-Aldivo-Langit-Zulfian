@@ -6,6 +6,7 @@ import { enterFullscreen, isMobileDevice } from '../systems/Fullscreen';
 import { SoundEngine } from '../systems/SoundEngine';
 import { FullscreenToggle } from './FullscreenToggle';
 import { ModalShell, WoodButton } from './ModalShell';
+import { SmartTextInput } from './SmartTextInput';
 
 const NewGameModal = () => {
   const open = useGameStore((s) => s.modals.newGame);
@@ -49,19 +50,21 @@ const NewGameModal = () => {
       <label className="block text-sm font-extrabold text-[#8a5a33]" htmlFor="farm-name">
         Beri nama kebunmu
       </label>
-      <input
+      <SmartTextInput
         id="farm-name"
+        label="Nama Kebun"
         className="wood-input mt-1"
         value={name}
         maxLength={24}
-        onChange={(e) => {
-          setName(e.target.value);
+        onChange={(v) => {
+          setName(v);
           setConfirmOverwrite(false);
         }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') start();
-        }}
+        // desktop: Enter langsung mulai · HP: Enter/OK cukup menutup keyboard, lalu tekan "Mulai Bertani"
+        onSubmit={start}
+        submitFromBar={false}
         placeholder="Kebun Ceria"
+        target="new-farm-name"
       />
       <p className="mt-2 text-[13px] font-bold text-[#8a5a33]">Kamu mulai dengan 150 koin, 3 benih wortel, dan 2 benih tomat.</p>
       {hasSave && (
@@ -161,7 +164,7 @@ export const MainMenu = () => {
             </WoodButton>
           </div>
         </motion.nav>
-        <p className="menu-footnote">Disimpan otomatis di perangkat ini · v1.7</p>
+        <p className="menu-footnote">Disimpan otomatis di perangkat ini · v1.11</p>
       </div>
       <FullscreenToggle className="fullscreen-toggle--menu" />
       <NewGameModal />

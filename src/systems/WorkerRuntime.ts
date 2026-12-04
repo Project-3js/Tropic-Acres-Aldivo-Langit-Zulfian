@@ -1,7 +1,7 @@
 import type { CropId, WeatherType, WorkerRole } from '../types/game';
 
 // ============================================================================
-// Status gerak pekerja kebun (Budi, Siti, Joko) di module scope.
+// Status gerak pekerja kebun (Budi, Siti, Joko, Rina) di module scope.
 // - "Otak" pekerja (WorkerBrain, interval 250 ms) memilih target & memanggil aksi store.
 // - Komponen 3D (FarmWorkers) menggerakkan mesh lewat ref di frame task DAN menjalankan
 //   semua timer pekerja sebagai AKUMULATOR DETIK berbasis delta (tick(dt)).
@@ -10,7 +10,7 @@ import type { CropId, WeatherType, WorkerRole } from '../types/game';
 // Tidak ada setState di dalam useFrame.
 // ============================================================================
 export type WorkerActivity = 'idle' | 'walk' | 'work' | 'rest' | 'shelter' | 'patrol';
-export type WorkerIcon = 'none' | 'zzz' | 'seed' | 'full' | 'rain' | 'storm' | 'moon' | 'stock' | 'pause' | 'tutorial';
+export type WorkerIcon = 'none' | 'zzz' | 'seed' | 'full' | 'rain' | 'storm' | 'moon' | 'stock' | 'pause' | 'tutorial' | 'basket' | 'ripe';
 
 export interface WorkerRt {
   x: number;
@@ -36,6 +36,8 @@ export interface WorkerRt {
   /** arah hadap saat diam (NaN = pertahankan) — ditulis otak, dibaca frame task */
   idleFacing: number;
   placed: boolean;
+  /** v1.8 — pengali kecepatan latihan (1 · 1,35 · 1,75): gerak & semua timer aksi */
+  speed: number;
 }
 
 const make = (): WorkerRt => ({
@@ -55,14 +57,16 @@ const make = (): WorkerRt => ({
   icon: 'none',
   idleFacing: Number.NaN,
   placed: false,
+  speed: 1,
 });
 
-const roles: WorkerRole[] = ['planter', 'waterer', 'seller'];
+const roles: WorkerRole[] = ['planter', 'waterer', 'seller', 'harvester'];
 
 export const workerRuntime = {
   planter: make(),
   waterer: make(),
   seller: make(),
+  harvester: make(),
   /** hari ketika PEMAIN menutup kios sendiri → Joko menghormatinya sampai esok pagi */
   sellerHoldDay: -1,
   /** deteksi perubahan (hari / cuaca / peta) → target sementara di-reset */
@@ -89,13 +93,17 @@ export const workerRuntime = {
       w.idleFacing = Number.NaN;
     });
   },
-  /** Akumulator waktu — dipanggil tiap frame dengan delta (dtk, sudah di-clamp) */
+  /**
+   * Akumulator waktu — dipanggil tiap frame dengan delta (dtk, sudah di-clamp).
+   * Latihan kecepatan cukup mempercepat jam kerja pekerja itu: semua jeda & durasi aksi ×speed.
+   */
   tick(dt: number): void {
     roles.forEach((r) => {
       const w = this[r];
-      if (w.cooldown > 0) w.cooldown = Math.max(0, w.cooldown - dt);
-      if (w.workLeft > 0) w.workLeft = Math.max(0, w.workLeft - dt);
-      if (w.animLeft > 0) w.animLeft = Math.max(0, w.animLeft - dt);
+      const d = dt * w.speed;
+      if (w.cooldown > 0) w.cooldown = Math.max(0, w.cooldown - d);
+      if (w.workLeft > 0) w.workLeft = Math.max(0, w.workLeft - d);
+      if (w.animLeft > 0) w.animLeft = Math.max(0, w.animLeft - d);
       if (w.sinceAct < 99) w.sinceAct += dt;
     });
   },

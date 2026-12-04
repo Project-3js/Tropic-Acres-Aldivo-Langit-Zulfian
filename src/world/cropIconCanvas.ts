@@ -1,5 +1,5 @@
 import { CROP_ICON_SHAPES } from '../data/cropIcons';
-import type { CropId } from '../types/game';
+import type { ProduceId } from '../types/game';
 
 // ============================================================================
 // Penggambar Canvas 2D untuk ikon komoditas — memakai bentuk path yang SAMA persis
@@ -16,7 +16,7 @@ const toPath = (d: string): Path2D => {
 };
 
 /** Gambar ikon komoditas di (x, y) dengan sisi `size` piksel */
-export const drawCropIcon = (ctx: CanvasRenderingContext2D, crop: CropId, x: number, y: number, size: number): void => {
+export const drawCropIcon = (ctx: CanvasRenderingContext2D, crop: ProduceId, x: number, y: number, size: number): void => {
   const k = size / 48;
   ctx.save();
   ctx.translate(x, y);

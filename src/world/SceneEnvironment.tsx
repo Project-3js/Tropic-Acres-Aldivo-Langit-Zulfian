@@ -148,7 +148,8 @@ const OuterForest = memo(() => {
         const r = hash3(Math.floor(x * 10), Math.floor(z * 10), 13);
         const kind: ObstacleKind = front ? (r < 0.75 ? 'bush' : 'tree_a') : r < 0.4 ? 'tree_a' : r < 0.72 ? 'tree_b' : r < 0.92 ? 'tree_c' : 'bush';
         const sc = 0.9 + r * 0.55;
-        const key = `${Math.floor((x + 13) / 14)}_${Math.floor((z + 12) / 14)}`;
+        // v1.8: blok 22 unit (≤ 9 chunk statis, sebelumnya 16) — hemat draw call saat kamera menjauh
+        const key = `${Math.floor((x + 13) / 22)}_${Math.floor((z + 12) / 22)}`;
         const list = buckets.get(key) ?? [];
         list.push({
           geo: getLowObstacleGeometry(kind, false),

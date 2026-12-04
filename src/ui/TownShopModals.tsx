@@ -1,7 +1,8 @@
-import { Flame, Lock, Star } from 'lucide-react';
-import { CROPS, CROP_ORDER, UPGRADES, UPGRADE_COST, UPGRADE_ORDER, upgradeValue, yieldLabel } from '../data/catalog';
+import { Check, Flame, Hammer, Home, Lock, Star, Store, UserRound } from 'lucide-react';
+import { useEffect } from 'react';
+import { BUILDING_INFO, CROPS, CROP_ORDER, UPGRADES, UPGRADE_COST, UPGRADE_ORDER, basketCapacity, upgradeValue, yieldLabel } from '../data/catalog';
 import { useGameStore } from '../store/useGameStore';
-import type { CropId, UpgradeStat } from '../types/game';
+import type { BuildingKind, BuildingTier, CropId, UpgradeStat } from '../types/game';
 import { CoinIcon, CropIcon } from './CropIcon';
 import { ModalShell } from './ModalShell';
 
@@ -121,20 +122,138 @@ const UpgradeCard = ({ stat }: { stat: UpgradeStat }) => {
   );
 };
 
+// ----------------------------------------------------------------------------
+// v1.8 — Upgrade Bangunan: Rumah & Kios Tier 1 → 2 → 3
+// ----------------------------------------------------------------------------
+const BuildingCard = ({ kind }: { kind: BuildingKind }) => {
+  const info = BUILDING_INFO[kind];
+  const tier = useGameStore((s) => (kind === 'house' ? s.farm.houseTier : s.farm.kioskTier));
+  const level = useGameStore((s) => s.progress.level);
+  const coins = useGameStore((s) => s.progress.coins);
+  const buy = useGameStore((s) => s.buyBuildingUpgrade);
+  const cur = info.tiers[tier];
+  const maxed = tier >= 3;
+  const next = info.tiers[(maxed ? 3 : tier + 1) as BuildingTier];
+  const needLevel = !maxed && level < next.level;
+  const short = !maxed && coins < next.cost;
+  return (
+    <div className={`building-card building-card--${kind}`} data-tutorial-target={`building-${kind}`}>
+      <div className="building-card__head">
+        <span className="building-card__icon">{kind === 'house' ? <Home size={22} strokeWidth={2.6} /> : <Store size={22} strokeWidth={2.6} />}</span>
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-lg leading-none text-wood">{info.label}</p>
+          <p className="building-card__now">
+            Sekarang: <b>Tier {tier} · {cur.name}</b>
+          </p>
+        </div>
+      </div>
+      <ol className="tier-track" aria-label={`${info.label} Tier ${tier} dari 3`}>
+        {([1, 2, 3] as BuildingTier[]).map((t) => (
+          <li key={t} className={`tier-step ${t <= tier ? 'tier-step--on' : ''} ${t === tier + 1 ? 'tier-step--next' : ''}`}>
+            <span className="tier-step__dot">{t <= tier ? <Check size={12} strokeWidth={3.4} /> : t}</span>
+            <span className="tier-step__name">{info.tiers[t].name}</span>
+          </li>
+        ))}
+      </ol>
+      <ul className="building-card__perks">
+        {cur.perks.map((p) => (
+          <li key={p}>{p}</li>
+        ))}
+      </ul>
+      {!maxed && (
+        <div className="building-card__next">
+          <p className="building-card__next-title">
+            Tier {next.tier} · {next.name}
+          </p>
+          <p className="building-card__look">{next.look}</p>
+          <ul className="building-card__perks building-card__perks--next">
+            {next.perks.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <button
+        type="button"
+        className="mini-btn mini-btn--go mt-1.5 w-full justify-center"
+        disabled={maxed || needLevel || short}
+        onClick={() => buy(kind)}
+        data-tutorial-target={`building-buy-${kind}`}
+      >
+        {maxed ? (
+          'Sudah Tier Tertinggi'
+        ) : needLevel ? (
+          <>
+            <Lock size={13} /> Butuh Level Pemain {next.level}
+          </>
+        ) : (
+          <>
+            <Hammer size={14} /> Upgrade ke Tier {next.tier} · <CoinIcon size={13} /> {next.cost.toLocaleString('id-ID')}
+          </>
+        )}
+      </button>
+    </div>
+  );
+};
+
+const BuildingTab = () => {
+  const level = useGameStore((s) => s.progress.level);
+  const houseTier = useGameStore((s) => s.farm.houseTier);
+  return (
+    <>
+      <p className="mb-2 text-sm font-extrabold text-[#8a5a33]">
+        Mas Joko: “Rumah & kios yang lebih bagus = keranjang lebih lega & dagangan lebih laku!” · Kapasitas keranjangmu: <b>{basketCapacity(level, houseTier)}</b>
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2" data-guide-id="building-list">
+        <BuildingCard kind="house" />
+        <BuildingCard kind="kiosk" />
+      </div>
+    </>
+  );
+};
+
 export const UpgradeShopModal = () => {
   const open = useGameStore((s) => s.modals.upgradeShop);
   const close = useGameStore((s) => s.closeModal);
   const level = useGameStore((s) => s.progress.level);
+  const tab = useGameStore((s) => s.uiTabs.shop);
+  const setUiTab = useGameStore((s) => s.setUiTab);
+  const setTab = (t: 'char' | 'building') => setUiTab('shop', t);
+  useEffect(() => {
+    if (open) useGameStore.getState().setUiTab('shop', 'char');
+  }, [open]);
   return (
     <ModalShell open={open} onClose={() => close('upgradeShop')} title="Bengkel & Pelatihan Tani" width="max-w-2xl" z={80} closeTarget="upgradeshop-close">
-      <p className="mb-2 text-sm font-extrabold text-[#8a5a33]">
-        Mas Joko: “Latih tenaga, rawat alat, panen makin cepat!” · Level Pemain: {level}
-      </p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {UPGRADE_ORDER.map((s) => (
-          <UpgradeCard key={s} stat={s} />
-        ))}
+      <div className="modal-tabs" role="tablist" aria-label="Menu Bengkel">
+        <button type="button" role="tab" aria-selected={tab === 'char'} className={`modal-tab ${tab === 'char' ? 'modal-tab--on' : ''}`} onClick={() => setTab('char')} data-guide-id="shop-tab-char">
+          <UserRound size={15} /> Upgrade Karakter
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'building'}
+          className={`modal-tab ${tab === 'building' ? 'modal-tab--on' : ''}`}
+          onClick={() => setTab('building')}
+          data-tutorial-target="tab-building"
+          data-guide-id="shop-tab-building"
+        >
+          <Home size={15} /> Upgrade Bangunan
+        </button>
       </div>
+      {tab === 'building' ? (
+        <BuildingTab />
+      ) : (
+        <>
+          <p className="mb-2 text-sm font-extrabold text-[#8a5a33]">
+            Mas Joko: “Latih tenaga, rawat alat, panen makin cepat!” · Level Pemain: {level}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2" data-guide-id="upgrade-char-list">
+            {UPGRADE_ORDER.map((s) => (
+              <UpgradeCard key={s} stat={s} />
+            ))}
+          </div>
+        </>
+      )}
     </ModalShell>
   );
 };

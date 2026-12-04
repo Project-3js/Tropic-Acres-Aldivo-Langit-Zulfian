@@ -2,7 +2,8 @@ import { useFrameTask } from '../systems/FrameBus';
 
 import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { BED_WORLD, CROPS, CROP_ORDER, HOUSE_RECT, PAK_TANI_SPOT, upgradeValue } from '../data/catalog';
+import { BED_WORLD, CROPS, CROP_ORDER, HOUSE_RECT, HOUSE_TIERS, PAK_TANI_SPOT, upgradeValue } from '../data/catalog';
+import { PET_BUFF_SPEED } from '../data/pets';
 import { useGameStore } from '../store/useGameStore';
 import { gridOccupancy } from '../systems/GridOccupancy';
 import { cameraRuntime, holdRuntime, inputRuntime, playerRuntime, type ActionAnim } from '../systems/runtime';
@@ -351,7 +352,14 @@ export const PlayerCharacter = () => {
       rt.path = [];
     }
 
-    const speed = (st.screen === 'MAIN_MENU' ? 1.8 : upgradeValue('walkSpeed', st.progress.upgrades.walkSpeed)) * mag;
+    // v1.8: Vila Tropis (Rumah Tier 3) → langkah +20% di sekitar rumah (radius ±6 petak, kebun sendiri)
+    const comfort =
+      st.screen === 'PLAYING' && st.location === 'farm' && st.mode === 'play' && Math.hypot(rt.pos.x - 17, rt.pos.z - 24.5) < 6
+        ? HOUSE_TIERS[st.farm.houseTier].comfortSpeed
+        : 1;
+    // v1.9: buff "Elus hewan" → langkah +10% selama 2 menit (playerRuntime.buffUntil, tanpa setState)
+    const petBuff = st.screen === 'PLAYING' && performance.now() < rt.buffUntil ? PET_BUFF_SPEED : 1;
+    const speed = (st.screen === 'MAIN_MENU' ? 1.8 : upgradeValue('walkSpeed', st.progress.upgrades.walkSpeed) * comfort * petBuff) * mag;
     let moved = 0;
     if (mag > 0) {
       const ox = rt.pos.x;

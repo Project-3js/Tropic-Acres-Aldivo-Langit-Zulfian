@@ -1,4 +1,4 @@
-import type { CropId } from '../types/game';
+import type { ProduceId } from '../types/game';
 
 // ============================================================================
 // SATU SUMBER KEBENARAN ikon 9 komoditas.
@@ -25,7 +25,7 @@ const circle = (cx: number, cy: number, r: number): string => `M${cx - r} ${cy}a
 const ellipse = (cx: number, cy: number, rx: number, ry: number): string => `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0Z`;
 const dots = (pts: Array<[number, number]>, r: number): string => pts.map(([x, y]) => circle(x, y, r)).join('');
 
-export const CROP_ICON_SHAPES: Record<CropId, IconShape[]> = {
+export const CROP_ICON_SHAPES: Record<ProduceId, IconShape[]> = {
   // Wortel oranye meruncing + daun hijau di atasnya
   wortel: [
     { d: 'M28 17C24 10 25 5 29 3C31 8 31 13 28 17Z', fill: LEAF, stroke: LEAF_DARK, sw: 1.2 },
@@ -109,10 +109,18 @@ export const CROP_ICON_SHAPES: Record<CropId, IconShape[]> = {
     { d: circle(20, 22.5, 2.7) + circle(28, 22.5, 2.7) + circle(24, 29, 2.7), fill: '#24150A' },
     { d: ellipse(16.5, 19, 2.6, 1.6), fill: '#FFFFFF', op: 0.3 },
   ],
+  // v1.9 — Telur Segar: telur krem berbintik di atas sarang jerami kecil
+  telur: [
+    { d: 'M7 37C9 44 39 44 41 37C36 40.5 12 40.5 7 37Z', fill: '#E2B45C', stroke: '#8A5A22', sw: 1.8 },
+    { d: 'M24 6C31.5 6 37 18 37 27C37 35.5 31 41 24 41C17 41 11 35.5 11 27C11 18 16.5 6 24 6Z', fill: '#FBEBD0', stroke: OUT, sw: 2.2 },
+    { d: dots([[28, 17], [31, 25], [26.5, 31], [19, 33.5], [30, 33]], 1.1), fill: '#D8B58A' },
+    { d: ellipse(19, 16.5, 3.2, 5), fill: '#FFFFFF', op: 0.75 },
+    { d: 'M10 39.5l3-2.2M16 41.2l2.2-2.6M32 41.2l-2.2-2.6M38 39.5l-3-2.2', stroke: '#B8862F', sw: 1.4 },
+  ],
 };
 
 /** Ikon komoditas untuk UI React — dipakai di SELURUH aplikasi (re-export lewat ui/CropIcon) */
-export const CropIcon = ({ crop, size = 32, title }: { crop: CropId; size?: number; title?: string }) => {
+export const CropIcon = ({ crop, size = 32, title }: { crop: ProduceId; size?: number; title?: string }) => {
   const shapes = CROP_ICON_SHAPES[crop];
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden={title ? undefined : true} role={title ? 'img' : undefined} data-crop-icon={crop}>

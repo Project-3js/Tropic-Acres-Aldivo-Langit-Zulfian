@@ -9,6 +9,7 @@ export type SfxName =
   | 'water'
   | 'fetch'
   | 'harvest'
+  | 'harvest_soft'
   | 'coin'
   | 'break'
   | 'upgrade'
@@ -23,7 +24,13 @@ export type SfxName =
   | 'pour'
   | 'levelup'
   | 'shop'
-  | 'kiosk';
+  | 'kiosk'
+  // v1.9
+  | 'golden'
+  | 'fanfare'
+  | 'fertilize'
+  | 'pet'
+  | 'egg';
 
 const midiToFreq = (m: number): number => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -331,6 +338,11 @@ class SoundEngineImpl {
         this.tone(out, 'triangle', midiToFreq(79), t + 0.07, 0.22, 0.004, 0.18);
         this.tone(out, 'triangle', midiToFreq(84), t + 0.15, 0.22, 0.004, 0.26);
         break;
+      case 'harvest_soft':
+        // panen Rina: versi lembut & singkat (tidak mengganggu walau berulang tiap ±2 dtk)
+        this.tone(out, 'sine', 480, t, 0.12, 0.004, 0.07, 760);
+        this.tone(out, 'triangle', midiToFreq(84), t + 0.06, 0.08, 0.004, 0.16);
+        break;
       case 'coin':
         this.tone(out, 'square', midiToFreq(83), t, 0.12, 0.002, 0.07);
         this.tone(out, 'square', midiToFreq(88), t + 0.07, 0.12, 0.002, 0.3);
@@ -411,6 +423,35 @@ class SoundEngineImpl {
         this.noise(out, t, 0.3, 0.003, 0.07, 'bandpass', 700, 500, 3);
         this.tone(out, 'triangle', midiToFreq(79), t + 0.06, 0.18, 0.004, 0.3);
         this.tone(out, 'triangle', midiToFreq(84), t + 0.16, 0.18, 0.004, 0.35);
+        break;
+      // ---------------- v1.9
+      case 'golden':
+        // panen emas: denting kristal naik + kilau
+        [76, 79, 83, 88, 91].forEach((n, i) => this.tone(out, 'sine', midiToFreq(n + 12), t + i * 0.06, 0.16, 0.002, 0.4));
+        this.tone(out, 'triangle', midiToFreq(84), t, 0.2, 0.004, 0.5);
+        this.noise(out, t + 0.1, 0.07, 0.01, 0.6, 'highpass', 6500);
+        break;
+      case 'fanfare':
+        // pelanggan VIP / Hari Pasar Raya: fanfare kecil terompet
+        [67, 72, 76].forEach((n, i) => this.tone(out, 'square', midiToFreq(n), t + i * 0.09, 0.08, 0.004, 0.12));
+        [72, 76, 79, 84].forEach((n) => this.tone(out, 'sawtooth', midiToFreq(n), t + 0.3, 0.035, 0.01, 0.55));
+        this.tone(out, 'square', midiToFreq(95), t + 0.3, 0.06, 0.002, 0.4);
+        this.noise(out, t + 0.3, 0.08, 0.01, 0.4, 'highpass', 5000);
+        break;
+      case 'fertilize':
+        this.noise(out, t, 0.32, 0.01, 0.28, 'bandpass', 1800, 900, 0.8);
+        this.tone(out, 'sine', midiToFreq(81), t + 0.12, 0.12, 0.004, 0.2, midiToFreq(88));
+        break;
+      case 'pet':
+        // elus hewan: "purr" lembut + dua nada ceria
+        this.tone(out, 'sine', 140, t, 0.18, 0.02, 0.32, 120);
+        this.tone(out, 'triangle', midiToFreq(79), t + 0.08, 0.18, 0.004, 0.16);
+        this.tone(out, 'triangle', midiToFreq(86), t + 0.2, 0.18, 0.004, 0.24);
+        break;
+      case 'egg':
+        this.tone(out, 'sine', 700, t, 0.22, 0.003, 0.06, 1100);
+        this.tone(out, 'sine', 900, t + 0.09, 0.2, 0.003, 0.08, 1400);
+        this.tone(out, 'triangle', midiToFreq(84), t + 0.18, 0.15, 0.004, 0.22);
         break;
       default:
         break;

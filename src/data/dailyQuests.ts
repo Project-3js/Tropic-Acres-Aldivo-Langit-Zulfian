@@ -137,8 +137,44 @@ export const makeDailyMail = (day: number, board: QuestBoard): MailItem => ({
 export const makeInviteMail = (day: number): MailItem => ({
   id: 'mail_invite_district',
   kind: 'invite',
+  guide: 'guide_workers_lv5',
   title: 'Undangan: Rekrut Pekerja Kebun!',
-  body: 'Selamat, kamu sudah mencapai Level 5! Kebunmu berkembang pesat dan aku bangga sekali.\n\nSekarang saatnya kamu punya pekerja kebun permanen. Naik motor dan pilih tujuan "Distrik Pertanian Pak Tani" — aku menunggumu di Balai Tani. Ada Budi si Penanam, Siti si Penyiram, dan Joko si Penjual yang siap membantu!\n\n— Pak Tani',
+  body: 'Selamat, kamu sudah mencapai Level 5! Kebunmu berkembang pesat dan aku bangga sekali.\n\nSekarang saatnya kamu punya pekerja kebun permanen. Naik motor dan pilih tujuan "Distrik Pertanian Pak Tani" — aku menunggumu di Balai Tani (tab "Rekrut"). Ada Budi si Penanam, Siti si Penyiram, dan Joko si Penjual yang siap membantu!\n\n— Pak Tani',
+  day,
+  read: false,
+  createdAt: Date.now(),
+});
+
+/** v1.8 — surat pemberitahuan Rina si Pekerja Pemanen (Lv. 7, juga untuk save lama Lv. 7+) */
+export const makeHarvesterMail = (day: number): MailItem => ({
+  id: 'mail_invite_harvester',
+  kind: 'invite',
+  guide: 'guide_harvester_and_speed_lv7',
+  title: 'Pekerja Baru: Rina si Pemanen!',
+  body: 'Hebat, kamu sudah mencapai Level 7! Ada kabar gembira dari Balai Tani.\n\nRina si Pekerja Pemanen kini siap direkrut. Ia berkeliling kebun memanen tanaman yang sudah matang dan langsung memasukkannya ke keranjangmu — hasilnya juga dihitung untuk Tugas Harian. Saat gerimis atau hujan biasa ia tetap bekerja sambil berpayung.\n\nBiayanya 950 Koin, sekali bayar tanpa gaji harian. Naik motor ke "Distrik Pertanian Pak Tani" dan bicara denganku, ya!\n\nOh ya, di Balai Tani sekarang juga ada "Latih Pekerja" untuk membuat semua pekerjamu lebih cepat.\n\n— Pak Tani',
+  day,
+  read: false,
+  createdAt: Date.now(),
+});
+
+/** v1.9 — Balai Tani buka di Lv. 3: Toko Pupuk, adopsi hewan & Kandang Ayam */
+export const makeBalaiMail = (day: number): MailItem => ({
+  id: 'mail_balai_shop',
+  kind: 'info',
+  title: 'Balai Tani Punya Toko Baru!',
+  body: 'Halo! Distrik Pertanian Pak Tani kini bisa kamu kunjungi dengan motor (pilih tujuan "Distrik Pertanian Pak Tani").\n\nDi Balai Tani sekarang ada:\n• Toko Pupuk — Pupuk Subur (35 Koin) mempercepat tumbuh +45%, Pupuk Emas (80 Koin) +25% dan peluang Panen Emas 45%.\n• Adopsi hewan peliharaan (mulai Lv. 3) — Kucing Oren atau Anjing Shiba Tropis yang setia menemanimu.\n• Kandang Ayam (mulai Lv. 4) — ayam bertelur 2–4 butir tiap pagi; telurnya laku 45 Koin sebutir!\n\nPekerja kebun permanen bisa direkrut mulai Lv. 5.\n\n— Pak Tani',
+  day,
+  read: false,
+  createdAt: Date.now(),
+});
+
+/** v1.9 — Hari Pasar Raya (setiap kelipatan 7 hari) */
+export const makeMarketDayMail = (day: number): MailItem => ({
+  id: `mail_market_${day}`,
+  kind: 'event',
+  guide: 'highlight_grand_market',
+  title: '🎪 Hari Pasar Raya Tiba!',
+  body: `Hari ke-${day} adalah Hari Pasar Raya! Bendera warna-warni sudah dipasang di kios dan gerbangmu.\n\nSeharian ini:\n• Pelanggan datang 40% lebih sering.\n• Pelanggan VIP lebih sering mampir (peluang 35%).\n• Semua penjualan di kios mendapat bonus harga +25% (bertumpuk dengan tren Riset Pasar & upgrade Kios).\n\nBuka kiosmu pagi-pagi dan siapkan stok sebanyak mungkin!\n\n— Pak Tani`,
   day,
   read: false,
   createdAt: Date.now(),

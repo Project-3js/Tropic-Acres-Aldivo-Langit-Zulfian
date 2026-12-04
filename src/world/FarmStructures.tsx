@@ -4,9 +4,10 @@ import { EXPAND_SIGN_CELL, FENCE_LEVELS, KIOSK_CLOSE, RESEARCH_BOARD_CELL, canop
 import { useGameStore } from '../store/useGameStore';
 import { useFrameTask } from '../systems/FrameBus';
 import { cameraRuntime, playerRuntime } from '../systems/runtime';
-import type { FenceLevel } from '../types/game';
+import type { BuildingTier, FenceLevel } from '../types/game';
 import {
   FARM_FRONT_Z,
+  KIOSK_SIGN,
   NO_RAYCAST,
   drawSign,
   getFarmGlassGeometry,
@@ -51,8 +52,12 @@ const fadeTo = (mat: THREE.MeshLambertMaterial, target: number): void => {
   mat.depthWrite = mat.opacity > 0.5;
 };
 
-const HouseProcedural = memo(() => {
-  const geo = getHouseGeometry();
+/**
+ * Rumah prosedural Tier 1–3. Struktur mesh SAMA untuk semua tier (statis, pintu, cangkang,
+ * 4 dinding + atap pudar) → efek cutaway saat masuk rumah berjalan identik di setiap tier.
+ */
+const HouseProcedural = memo(({ tier }: { tier: BuildingTier }) => {
+  const geo = getHouseGeometry(tier);
   const wallRefs = useRef<Partial<Record<WallKey, THREE.Mesh>>>({});
   const roofRef = useRef<THREE.Mesh>(null);
   const shellRef = useRef<THREE.Mesh>(null);
@@ -87,11 +92,11 @@ const HouseProcedural = memo(() => {
   }, 12);
   return (
     <group>
-      <mesh name="rumah-statis" geometry={getHouseStaticGeometry()} material={vertexMaterial(true)} receiveShadow raycast={NO_RAYCAST} />
+      <mesh name="rumah-statis" geometry={getHouseStaticGeometry(tier)} material={vertexMaterial(true)} receiveShadow raycast={NO_RAYCAST} />
       <group ref={doorRef} position={[-0.95, 0.1, 1.94]} rotation={[0, -0.25, 0]}>
         <mesh geometry={geo.door} material={vertexMaterial(true)} raycast={NO_RAYCAST} />
       </group>
-      <mesh name="rumah-cangkang" ref={shellRef} geometry={getHouseShellGeometry()} material={vertexMaterial(true)} castShadow raycast={NO_RAYCAST} />
+      <mesh name="rumah-cangkang" ref={shellRef} geometry={getHouseShellGeometry(tier)} material={vertexMaterial(true)} castShadow raycast={NO_RAYCAST} />
       {WALL_KEYS.map((key) => (
         <mesh
           key={key}
@@ -140,21 +145,33 @@ const signPlane = (row: AtlasRow, width: number, height: number, m: THREE.Matrix
   return g;
 };
 
-const ATLAS_GEO_ALL = (() => {
-  const mk = (x: number, y: number, z: number, rx = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, 0)), new THREE.Vector3(1, 1, 1));
+const mkMatrix = (x: number, y: number, z: number, rx = 0) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, 0)), new THREE.Vector3(1, 1, 1));
+const atlasBase = (): THREE.BufferGeometry[] => {
   const [sx, sz] = EXPAND_SIGN_CELL;
   const [rx, rz] = RESEARCH_BOARD_CELL;
-  const base = [
-    signPlane(ROWS.gate, 2.32, 0.48, mk(20, 2.5, FARM_FRONT_Z + 0.105)),
-    signPlane(ROWS.expand, 1.15, 0.5, mk(sx + 0.5, 1.15, sz + 0.545)),
-    signPlane(ROWS.research, 0.9, 0.6, mk(rx + 0.5, 0.95, rz + 0.51)),
+  return [
+    signPlane(ROWS.gate, 2.32, 0.48, mkMatrix(20, 2.5, FARM_FRONT_Z + 0.105)),
+    signPlane(ROWS.expand, 1.15, 0.5, mkMatrix(sx + 0.5, 1.15, sz + 0.545)),
+    signPlane(ROWS.research, 0.9, 0.6, mkMatrix(rx + 0.5, 0.95, rz + 0.51)),
   ];
-  const kiosk = [signPlane(ROWS.kiosk, 2.18, 0.52, mk(23.5, 2.95, 35.595, -0.12)), signPlane(ROWS.status, 0.64, 0.32, mk(22.08, 1.55, 36.05))];
-  return {
-    withKiosk: mergeAll([...base, ...kiosk]),
-    noKiosk: mergeAll(base),
-  };
-})();
+};
+/** Plat papan nama kios menyesuaikan bingkai tiap tier (v1.8) — tetap 1 geometri atlas = 1 draw call */
+const atlasCache = new Map<string, THREE.BufferGeometry>();
+const getAtlasGeometry = (withKiosk: boolean, tier: BuildingTier): THREE.BufferGeometry => {
+  const key = withKiosk ? `k${tier}` : 'none';
+  const hit = atlasCache.get(key);
+  if (hit) return hit;
+  const list = atlasBase();
+  if (withKiosk) {
+    const L = KIOSK_SIGN[tier];
+    list.push(signPlane(ROWS.kiosk, 2.18, 0.52, mkMatrix(23.5, L.signY, L.signZ, L.signTilt)));
+    list.push(signPlane(ROWS.status, 0.64, 0.32, mkMatrix(L.statusX, L.statusY, L.statusZ)));
+  }
+  const g = mergeAll(list);
+  atlasCache.set(key, g);
+  return g;
+};
 
 function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   let total = 0;
@@ -196,7 +213,7 @@ const ATLAS_MAT = new THREE.MeshLambertMaterial({ map: ATLAS_TEX });
 
 const drawRow = (ctx: CanvasRenderingContext2D, row: AtlasRow, lines: SignLine[], bg: string) => drawSign(ctx, 0, row.y, row.w, row.h, lines, bg);
 
-const FarmSignAtlas = memo(({ farmName, fenceLevel, kioskOpen, withKiosk }: { farmName: string; fenceLevel: FenceLevel; kioskOpen: boolean; withKiosk: boolean }) => {
+const FarmSignAtlas = memo(({ farmName, fenceLevel, kioskOpen, withKiosk, kioskTier }: { farmName: string; fenceLevel: FenceLevel; kioskOpen: boolean; withKiosk: boolean; kioskTier: BuildingTier }) => {
   useEffect(() => {
     const ctx = atlasCanvas.getContext('2d');
     if (!ctx) return;
@@ -239,27 +256,48 @@ const FarmSignAtlas = memo(({ farmName, fenceLevel, kioskOpen, withKiosk }: { fa
     else drawRow(ctx, ROWS.status, [{ text: 'TUTUP', size: 84, color: '#B3261E' }], '#FFE5E2');
     ATLAS_TEX.needsUpdate = true;
   }, [farmName, fenceLevel, kioskOpen]);
-  return <mesh geometry={withKiosk ? ATLAS_GEO_ALL.withKiosk : ATLAS_GEO_ALL.noKiosk} material={ATLAS_MAT} raycast={NO_RAYCAST} matrixAutoUpdate={false} />;
+  return <mesh geometry={getAtlasGeometry(withKiosk, kioskTier)} material={ATLAS_MAT} raycast={NO_RAYCAST} matrixAutoUpdate={false} />;
 });
 FarmSignAtlas.displayName = 'FarmSignAtlas';
 
 // ============================================================================
 // Komposisi: properti statis (1) + atlas papan (1) + kaca lentera (1) + air sumur (1) + rumah (3)
+// v1.8: Rumah & Kios Tier 1–3 hanya menukar geometri yang dipanggang → jumlah draw call TETAP.
 // ============================================================================
-export const FarmStructures = memo(({ farmName, canopyColorHex, fenceLevel }: { farmName: string; canopyColorHex: string; fenceLevel: FenceLevel }) => {
+export const FarmStructures = memo(
+  ({
+    farmName,
+    canopyColorHex,
+    fenceLevel,
+    houseTier,
+    kioskTier,
+    coopBuilt,
+  }: {
+    farmName: string;
+    canopyColorHex: string;
+    fenceLevel: FenceLevel;
+    houseTier: BuildingTier;
+    kioskTier: BuildingTier;
+    coopBuilt: boolean;
+  }) => {
   const kioskOpen = useGameStore((st) => (st.screen !== 'PLAYING' || st.mode === 'visit' ? true : st.progress.kioskOpen && st.clockMinutes < KIOSK_CLOSE));
   const wellGlb = useModelOverride('well');
   const kioskGlb = useModelOverride('kiosk');
-  const props = useMemo(() => getFarmPropsGeometry(canopyColorHex, canopySecondary(canopyColorHex), !wellGlb, !kioskGlb), [canopyColorHex, wellGlb, kioskGlb]);
+  const houseGlb = useModelOverride('house');
+  const props = useMemo(
+    () => getFarmPropsGeometry(canopyColorHex, canopySecondary(canopyColorHex), !wellGlb, !kioskGlb, kioskTier, coopBuilt),
+    [canopyColorHex, wellGlb, kioskGlb, kioskTier, coopBuilt],
+  );
+  const glass = useMemo(() => getFarmGlassGeometry(houseTier, kioskTier, !houseGlb, !kioskGlb), [houseTier, kioskTier, houseGlb, kioskGlb]);
   return (
     <group>
       <group position={[17, 0, 24]}>
         <ModelSlot assetKey="house">
-          <HouseProcedural />
+          <HouseProcedural tier={houseTier} />
         </ModelSlot>
       </group>
       <mesh name="properti-kebun" geometry={props} material={vertexMaterial(true)} castShadow receiveShadow raycast={NO_RAYCAST} matrixAutoUpdate={false} />
-      <mesh geometry={getFarmGlassGeometry()} material={lanternGlassMaterial} raycast={NO_RAYCAST} matrixAutoUpdate={false} />
+      <mesh geometry={glass} material={lanternGlassMaterial} raycast={NO_RAYCAST} matrixAutoUpdate={false} />
       {!wellGlb && <mesh geometry={getWellWaterWorldGeometry()} material={waterMaterial} raycast={NO_RAYCAST} matrixAutoUpdate={false} />}
       {wellGlb && (
         <group position={[22, 0, 23]}>
@@ -271,8 +309,9 @@ export const FarmStructures = memo(({ farmName, canopyColorHex, fenceLevel }: { 
           <ModelSlot assetKey="kiosk">{null}</ModelSlot>
         </group>
       )}
-      <FarmSignAtlas farmName={farmName} fenceLevel={fenceLevel} kioskOpen={kioskOpen} withKiosk={!kioskGlb} />
+      <FarmSignAtlas farmName={farmName} fenceLevel={fenceLevel} kioskOpen={kioskOpen} withKiosk={!kioskGlb} kioskTier={kioskTier} />
     </group>
   );
-});
+  },
+);
 FarmStructures.displayName = 'FarmStructures';

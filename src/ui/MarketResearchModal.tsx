@@ -1,5 +1,5 @@
 import { CalendarDays, Flame, TrendingUp } from 'lucide-react';
-import { CROPS, TREND_MULTIPLIER, trendPrice, yieldLabel } from '../data/catalog';
+import { CROPS, KIOSK_TIERS, TREND_MULTIPLIER, kioskPriceMult, trendPrice, yieldLabel } from '../data/catalog';
 import { useGameStore } from '../store/useGameStore';
 import type { CropId } from '../types/game';
 import { CropIcon } from './CropIcon';
@@ -10,7 +10,9 @@ const TrendRow = ({ crop, today }: { crop: CropId; today: boolean }) => {
   const trend = useGameStore((s) => s.progress.marketTrend);
   const owned = useGameStore((s) => s.progress.harvest[crop]);
   const seeds = useGameStore((s) => s.progress.seeds[crop]);
-  const boosted = Math.round(def.sellPrice * TREND_MULTIPLIER);
+  // v1.8: harga di kios sendiri sudah termasuk bonus Kios Tier 2/3
+  const mult = useGameStore((s) => kioskPriceMult(s.farm.kioskTier));
+  const boosted = Math.round(def.sellPrice * TREND_MULTIPLIER * mult);
   return (
     <li className="trend-row">
       <CropIcon crop={crop} size={40} />
@@ -25,7 +27,7 @@ const TrendRow = ({ crop, today }: { crop: CropId; today: boolean }) => {
           <Flame size={13} /> {today ? 'Lagi Ramai!' : 'Ramai Besok'}
         </span>
         <p className="text-sm font-black">
-          <s className="opacity-50">{def.sellPrice}</s> → <span className="text-[#2F7D2B]">{today ? trendPrice(crop, trend) : boosted}</span>
+          <s className="opacity-50">{def.sellPrice}</s> → <span className="text-[#2F7D2B]">{today ? Math.round(trendPrice(crop, trend) * mult) : boosted}</span>
           <span className="text-[11px] font-extrabold opacity-70">/buah</span>
         </p>
       </div>
@@ -38,6 +40,8 @@ export const MarketResearchModal = () => {
   const close = useGameStore((s) => s.closeModal);
   const trend = useGameStore((s) => s.progress.marketTrend);
   const day = useGameStore((s) => s.progress.dayCount);
+  const kioskTier = useGameStore((s) => s.farm.kioskTier);
+  const bonus = Math.round(KIOSK_TIERS[kioskTier].priceBonus * 100);
   return (
     <ModalShell
       open={open}
@@ -53,6 +57,11 @@ export const MarketResearchModal = () => {
         </div>
       }
     >
+      {bonus > 0 && (
+        <p className="kiosk-bonus-note" data-tutorial-target="research-kiosk-bonus">
+          🏪 {KIOSK_TIERS[kioskTier].name}: semua harga jual di kiosmu <b>+{bonus}%</b> (sudah termasuk di harga bawah).
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <section className="trend-card trend-card--today">
           <h3 className="trend-card__title">
