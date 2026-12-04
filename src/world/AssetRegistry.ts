@@ -1419,15 +1419,30 @@ export const getWellGeometry = (): WellGeometrySet => {
     }
   }
   parts.push(P(cyl(0.48, 0.48, 0.5, 14), '#3A3A3A', [wx, 0.2, wz]));
-  // tiang & atap
-  parts.push(P(box(0.09, 1.5, 0.09), '#7C4A21', [wx - 0.62, 0.75, wz]));
-  parts.push(P(box(0.09, 1.5, 0.09), '#7C4A21', [wx + 0.62, 0.75, wz]));
+  // Atap pelana "/\" (seperti atap rumah): dua papan miring naik ke bubungan di tengah (z = wz).
+  // Papan belakang (−z) diputar −ROOF_TILT dan papan depan (+z) +ROOF_TILT sehingga tepi dalamnya
+  // NAIK dan bertemu rapat di puncak (sebelumnya tandanya terbalik → membentuk "\/").
+  const ROOF_TILT = 0.6; // kemiringan papan (rad)
+  const ROOF_HALF = 0.35; // setengah lebar papan (sumbu z lokal; box 0.7)
+  const ROOF_T = 0.07; // tebal papan
+  const ROOF_Z = 0.26; // jarak pusat papan dari bubungan
+  const ROOF_Y = 1.655; // tinggi pusat papan
+  const sinT = Math.sin(ROOF_TILT);
+  const cosT = Math.cos(ROOF_TILT);
+  const tanT = Math.tan(ROOF_TILT);
+  // sisi BAWAH atap tepat di garis bubungan → puncak tiang (tidak melayang, tidak tembus ke atas)
+  const roofUnder = ROOF_Y + (ROOF_HALF * sinT - (ROOF_T / 2) * cosT) - ((ROOF_T / 2) * sinT + ROOF_HALF * cosT - ROOF_Z) * tanT;
+  // sisi ATAS atap di garis bubungan → balok bubungan duduk di puncak, menutup sambungan kedua papan
+  const roofApex = ROOF_Y + ((ROOF_T / 2) * cosT + ROOF_HALF * sinT) - (ROOF_HALF * cosT - (ROOF_T / 2) * sinT - ROOF_Z) * tanT;
+  // tiang (di bawah bubungan, x ±0.62) & engkol timba
+  parts.push(P(box(0.09, roofUnder, 0.09), '#7C4A21', [wx - 0.62, roofUnder / 2, wz]));
+  parts.push(P(box(0.09, roofUnder, 0.09), '#7C4A21', [wx + 0.62, roofUnder / 2, wz]));
   parts.push(P(cyl(0.05, 0.05, 1.3, 6), '#8B5A2B', [wx, 1.25, wz], [0, 0, Math.PI / 2]));
   parts.push(P(cyl(0.07, 0.07, 0.3, 8), '#C9A66B', [wx, 1.25, wz], [0, 0, Math.PI / 2]));
   parts.push(P(box(0.05, 0.2, 0.05), '#7C4A21', [wx + 0.72, 1.18, wz + 0.08]));
-  parts.push(P(box(1.6, 0.07, 0.7), '#C8553D', [wx, 1.68, wz - 0.26], [0.6, 0, 0]));
-  parts.push(P(box(1.6, 0.07, 0.7), '#D35435', [wx, 1.68, wz + 0.26], [-0.6, 0, 0]));
-  parts.push(P(box(1.65, 0.08, 0.1), '#8E3420', [wx, 1.88, wz]));
+  parts.push(P(box(1.6, ROOF_T, ROOF_HALF * 2), '#C8553D', [wx, ROOF_Y, wz - ROOF_Z], [-ROOF_TILT, 0, 0]));
+  parts.push(P(box(1.6, ROOF_T, ROOF_HALF * 2), '#D35435', [wx, ROOF_Y, wz + ROOF_Z], [ROOF_TILT, 0, 0]));
+  parts.push(P(box(1.65, 0.08, 0.1), '#8E3420', [wx, roofApex + 0.005, wz]));
   // kolam kecil
   const px = 0.42;
   const pz = 0.45;

@@ -588,6 +588,16 @@ textarea:focus-visible {
   background: #eadfc6;
   color: #8a7a63;
 }
+/* Sumur saat ember penuh: nonaktif dengan gaya "selesai" (biru redup, tanpa bayangan tekan) */
+.action-btn--done,
+.action-btn--done:disabled {
+  background: #d7eef7;
+  color: #2c7da0;
+  border-color: #6aa9c4;
+  box-shadow: 0 4px 0 #6aa9c4;
+  cursor: default;
+  opacity: 0.92;
+}
 .action-btn--idle {
   background: rgba(255, 248, 231, 0.7);
   color: rgba(124, 74, 33, 0.55);
@@ -3242,6 +3252,28 @@ html[data-side-rail] .inventory-pop {
   border-color: #14532d;
   color: #fff;
   box-shadow: 0 3px 0 #14532d;
+}
+.travel-card--here {
+  background: #fff6d6;
+  border-color: #e9c46a;
+}
+.travel-card--here .travel-card__icon {
+  background: #ffe7a6;
+  color: #9a6a00;
+}
+.travel-card__here {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 9px;
+  border-radius: 11px;
+  background: #ffe7a6;
+  border: 2px solid #e9c46a;
+  color: #7a5200;
+  font-weight: 900;
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 .travel-card__lock {
   flex: 0 0 auto;

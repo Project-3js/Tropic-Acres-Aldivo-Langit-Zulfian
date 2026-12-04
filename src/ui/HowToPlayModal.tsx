@@ -38,7 +38,7 @@ import { ModalShell, WoodButton } from './ModalShell';
 const TIPS: Array<{ icon: ReactNode; title: string; text: string; tint: string }> = [
   { icon: <Footprints size={22} />, title: 'Jalan-jalan', text: 'Joystick kiri bawah, ketuk tanah tujuan, atau WASD di komputer.', tint: '#E9F7DF' },
   { icon: <BarChart3 size={22} />, title: 'Riset Pasar', text: 'Cek tren hari ini (harga ×1,5) dan prediksi besok di tombol 📊.', tint: '#FFF1DA' },
-  { icon: <Bike size={22} />, title: 'Motor ke Kota', text: 'Naik motor di luar gerbang untuk beli benih & upgrade di Pasar Kota.', tint: '#E3F1FC' },
+  { icon: <Bike size={22} />, title: 'Naik Motor', text: 'Motor di setiap parkiran membuka pilihan tujuan: Kebun, Pasar Kota, atau Distrik Pak Tani — bisa langsung antar-distrik.', tint: '#E3F1FC' },
   { icon: <Sprout size={22} />, title: 'Tanam & Panen', text: 'Geser bolak-balik untuk menanam. Sekali panen dapat 1–4 hasil sesuai jenisnya.', tint: '#F2F9E4' },
   { icon: <Droplets size={22} />, title: 'Siram (tahan)', text: 'Ambil air di Sumur, lalu tahan tombol Siram. Tanaman tersiram tumbuh 3× lebih cepat.', tint: '#E3F6FC' },
   { icon: <BedDouble size={22} />, title: 'Tidur = Hari Baru', text: 'Tidur menutup hari: rekap penghasilan & bonus EXP, lalu lanjut ke pukul 06:00 esok hari.', tint: '#ECEBFB' },

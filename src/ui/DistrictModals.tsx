@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowBigDown, Bike, Check, ChevronRight, Dumbbell, Egg, HardHat, Heart, Leaf, Lock, PawPrint, Pause, Play, Sparkles, Store, Tractor, Zap } from 'lucide-react';
+import { ArrowBigDown, Bike, Check, ChevronRight, Dumbbell, Egg, HardHat, Heart, Home, Leaf, Lock, PawPrint, Pause, Play, Sparkles, Store, Tractor, Zap } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { COOP_COST, COOP_EGGS_MAX, COOP_UNLOCK_LEVEL, CROPS, CROP_ORDER, EGG_PRICE, FERTILIZERS, FERTILIZER_ORDER } from '../data/catalog';
 import { PETS, PET_NAME_MAX, PET_ORDER, PET_UNLOCK_LEVEL } from '../data/pets';
@@ -71,6 +71,7 @@ const TravelCard = ({
   icon,
   locked,
   lockText,
+  current,
   onGo,
   target,
 }: {
@@ -79,16 +80,22 @@ const TravelCard = ({
   icon: ReactNode;
   locked: boolean;
   lockText?: string;
+  /** lokasi pemain saat ini → ditandai "📍 Lokasi Saat Ini" & tombol berangkat nonaktif */
+  current: boolean;
   onGo: () => void;
   target: string;
 }) => (
-  <div className={`travel-card ${locked ? 'travel-card--locked' : ''}`}>
+  <div className={`travel-card ${locked ? 'travel-card--locked' : ''} ${current ? 'travel-card--here' : ''}`} data-travel-card={target}>
     <span className="travel-card__icon">{icon}</span>
     <div className="min-w-0 flex-1">
       <p className="travel-card__title">{title}</p>
       <p className="travel-card__desc">{desc}</p>
     </div>
-    {locked ? (
+    {current ? (
+      <span className="travel-card__here" data-travel-here>
+        📍 Lokasi Saat Ini
+      </span>
+    ) : locked ? (
       <span className="travel-card__lock">
         <Lock size={15} /> {lockText}
       </span>
@@ -100,28 +107,47 @@ const TravelCard = ({
   </div>
 );
 
+/**
+ * Naik Motor di SEMUA lokasi (Kebun, Distrik Pasar Kota, Distrik Pertanian Pak Tani) membuka pilihan tujuan
+ * yang sama — rute langsung antar-distrik tanpa harus pulang dulu. Lokasi sekarang ditandai & tidak bisa dipilih.
+ */
 export const FastTravelModal = () => {
   const open = useGameStore((s) => s.modals.fastTravel);
   const close = useGameStore((s) => s.closeModal);
   const departTo = useGameStore((s) => s.departTo);
   const unlocked = useGameStore((s) => districtUnlocked(s.progress));
+  const here = useGameStore((s) => s.location);
+  const farmName = useGameStore((s) => s.farm.farmName);
+  const name = farmName.trim() || 'Kebunku';
+  const farmTitle = /^kebun\b/i.test(name) ? name : `Kebun (${name})`;
   return (
     <ModalShell open={open} onClose={() => close('fastTravel')} title="Naik Motor — Mau ke mana?" width="max-w-lg" z={70} closeTarget="fasttravel-close">
-      <div className="grid gap-2">
+      <div className="grid gap-2" data-travel-list>
+        <TravelCard
+          title={farmTitle}
+          desc="Kembali ke kebun utama."
+          icon={<Home size={26} strokeWidth={2.4} />}
+          locked={false}
+          current={here === 'farm'}
+          onGo={() => departTo('farm')}
+          target="travel-farm"
+        />
         <TravelCard
           title="Distrik Pasar Kota"
-          desc="Toko Benih, Bengkel Upgrade & warga kota yang ramah."
+          desc="Toko Benih, Upgrade Karakter & Bangunan."
           icon={<Store size={26} strokeWidth={2.4} />}
           locked={false}
+          current={here === 'town'}
           onGo={() => departTo('town')}
           target="travel-town"
         />
         <TravelCard
           title="Distrik Pertanian Pak Tani"
-          desc="Balai Tani: Toko Pupuk, adopsi hewan, Kandang Ayam & rekrut pekerja permanen."
+          desc="Pekerja, Pupuk, Pet & Kandang Ayam."
           icon={<Tractor size={26} strokeWidth={2.4} />}
           locked={!unlocked}
           lockText={`Capai Lv. ${DISTRICT_OPEN_LEVEL}`}
+          current={here === 'district'}
           onGo={() => departTo('district')}
           target="travel-district"
         />

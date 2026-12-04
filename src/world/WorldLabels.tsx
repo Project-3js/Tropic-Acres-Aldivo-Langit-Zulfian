@@ -1,12 +1,12 @@
 import { useFrame } from '@react-three/fiber';
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import * as THREE from 'three';
-import { CROPS, OBSTACLES, PAK_TANI_SPOT, cellX, cellZ, trendPrice } from '../data/catalog';
+import { EGG_PRICE, OBSTACLES, PAK_TANI_SPOT, cellX, cellZ, produceName, stockOf, trendPrice } from '../data/catalog';
 import { selectActiveFarm, useGameStore } from '../store/useGameStore';
 import { npcPose, type NpcPose } from '../systems/NpcPaths';
 import { registerAnchor, screenAnchors, unregisterAnchor } from '../systems/ScreenAnchors';
 import { getActiveObstacles } from '../systems/Wilderness';
-import type { NpcState } from '../types/game';
+import type { NpcState, ProduceId } from '../types/game';
 import { CropIcon } from '../ui/CropIcon';
 
 // ----------------------------------------------------------------------------
@@ -55,7 +55,8 @@ const Anchored = ({ id, getPos, children }: { id: string; getPos: (v: THREE.Vect
 };
 
 const NpcBalloon = memo(({ npc, playMode }: { npc: NpcState; playMode: boolean }) => {
-  const canFulfill = useGameStore((s) => s.progress.harvest[npc.order.cropId] >= npc.order.qty);
+  // telur disimpan di progress.eggs, hasil kebun di progress.harvest → stockOf() menangani keduanya
+  const canFulfill = useGameStore((s) => stockOf(s.progress, npc.order.cropId) >= npc.order.qty);
   const trend = useGameStore((s) => s.progress.marketTrend);
   const pose = useMemo<NpcPose>(() => ({ x: 0, z: 0, dirX: 0, dirZ: 1, moving: false, jump: 0, appear: 1 }), []);
   const getPos = (v: THREE.Vector3) => {
@@ -65,7 +66,11 @@ const NpcBalloon = memo(({ npc, playMode }: { npc: NpcState; playMode: boolean }
     v.set(pose.x, 2.05 + pose.jump, pose.z);
     return true;
   };
-  const hot = playMode && trend.today.includes(npc.order.cropId);
+  // telur tidak pernah masuk tren pasar
+  const cropId = npc.order.cropId;
+  const hot = playMode && cropId !== 'telur' && trend.today.includes(cropId);
+  // harga telur tetap (EGG_PRICE), hasil kebun mengikuti tren hari ini
+  const price = (cropId === 'telur' ? EGG_PRICE : trendPrice(cropId, trend)) * npc.order.qty;
   return (
     <Anchored id={`npc_${npc.id}`} getPos={getPos}>
       {npc.phase === 'SERVED' ? (
@@ -74,7 +79,7 @@ const NpcBalloon = memo(({ npc, playMode }: { npc: NpcState; playMode: boolean }
         <div className={`order-balloon ${playMode && canFulfill ? 'order-balloon--ready' : ''}`}>
           <CropIcon crop={npc.order.cropId} size={26} />
           <span className="order-balloon__qty">×{npc.order.qty}</span>
-          {playMode && <span className="order-balloon__price">{trendPrice(npc.order.cropId, trend) * npc.order.qty}</span>}
+          {playMode && <span className="order-balloon__price">{price}</span>}
           {hot && <span className="order-balloon__hot">🔥</span>}
         </div>
       )}
@@ -138,4 +143,4 @@ export const WorldLabelLayer = () => (
   </div>
 );
 
-export const cropName = (id: keyof typeof CROPS): string => CROPS[id].name;
+export const cropName = (id: ProduceId): string => produceName(id);

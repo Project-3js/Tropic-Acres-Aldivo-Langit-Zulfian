@@ -1253,7 +1253,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         break;
       }
       case 'fetch_water':
-        s.fetchWater();
+        // ember penuh → tombol nonaktif: tidak ada aksi, toast, maupun suara
+        if (it.enabled) s.fetchWater();
         break;
       case 'enter_house':
         s.enterHouse();
@@ -2687,19 +2688,17 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   rideMotor: () => {
     const s = get();
     if (s.traveling || s.mode !== 'play' || s.sleeping) return;
-    // Di kebun: pilih tujuan (Pasar Kota / Distrik Pak Tani). Di kota/distrik: langsung pulang.
-    if (s.location === 'farm') {
-      s.openModal('fastTravel');
-      return;
-    }
-    s.departTo('farm');
+    // Di SEMUA lokasi: buka pilihan tujuan (Kebun · Distrik Pasar Kota · Distrik Pertanian Pak Tani).
+    // Tidak pernah memaksa pulang — rute langsung kota ↔ distrik tersedia.
+    s.openModal('fastTravel');
   },
 
   departTo: (to) => {
     const s = get();
     if (s.traveling || s.mode !== 'play' || s.sleeping) return;
     const from = s.location;
-    if (from === to || (from !== 'farm' && to !== 'farm')) return;
+    // semua pasangan rute valid: kebun ↔ kota, kebun ↔ distrik, kota ↔ distrik (langsung)
+    if (from === to) return;
     if (to === 'district' && !districtUnlocked(s.progress)) {
       s.pushToast(`Distrik Pertanian Pak Tani terbuka di Lv. ${DISTRICT_OPEN_LEVEL}.`, 'warning');
       SoundEngine.play('error');

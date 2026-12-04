@@ -66,7 +66,8 @@ const resolveTown = (px: number, pz: number): Candidate | null => {
   const R = INTERACT_RADIUS;
   const cands: Array<{ d: number; it: Candidate }> = [];
   const dMotor = Math.hypot(px - TOWN_MOTOR.x, pz - TOWN_MOTOR.z);
-  if (dMotor <= R + 0.2) cands.push({ d: dMotor, it: make('ride_home', 'Pulang ke Kebun', true, TOWN_MOTOR.x, TOWN_MOTOR.z, -30) });
+  // Motor di kota membuka pilihan tujuan (Kebun / Distrik Pertanian), bukan langsung pulang
+  if (dMotor <= R + 0.2) cands.push({ d: dMotor, it: make('ride_home', 'Naik Motor', true, TOWN_MOTOR.x, TOWN_MOTOR.z, -30) });
   TOWN_SHOPS.forEach((shop, i) => {
     const d = rectDistance({ minX: shop.minX, maxX: shop.maxX, minZ: TOWN_SHOP_FRONT_Z, maxZ: TOWN_SHOP_FRONT_Z }, px, pz);
     if (d > R) return;
@@ -86,7 +87,7 @@ const resolveDistrict = (px: number, pz: number): Candidate | null => {
   const R = INTERACT_RADIUS;
   const cands: Array<{ d: number; it: Candidate }> = [];
   const dMotor = Math.hypot(px - DISTRICT_MOTOR.x, pz - DISTRICT_MOTOR.z);
-  if (dMotor <= R + 0.2) cands.push({ d: dMotor, it: make('ride_home', 'Pulang ke Kebun', true, DISTRICT_MOTOR.x, DISTRICT_MOTOR.z, -30) });
+  if (dMotor <= R + 0.2) cands.push({ d: dMotor, it: make('ride_home', 'Naik Motor', true, DISTRICT_MOTOR.x, DISTRICT_MOTOR.z, -30) });
   const dPak = Math.hypot(px - DISTRICT_PAKTANI.x, pz - DISTRICT_PAKTANI.z);
   if (dPak <= R + 0.3) cands.push({ d: dPak, it: make('talk_paktani', 'Bicara dengan Pak Tani', true, DISTRICT_PAKTANI.x, DISTRICT_PAKTANI.z, -40) });
   const dBoard = Math.hypot(px - (DISTRICT_BOARD.x + 2.2), pz - (DISTRICT_BOARD.z + 0.6));
@@ -140,8 +141,9 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
   if (!isVisit) {
     const dWell = rectDistance(WELL_RECT, px, pz);
     if (dWell <= R) {
+      // Air penuh → tombol NONAKTIF ("Air Penuh · Siap siram"); aktif lagi begitu air terpakai
       const full = ctx.progress.water >= ctx.progress.waterMax;
-      tier0.push({ d: dWell, it: make('fetch_water', full ? 'Ember Penuh' : 'Ambil Air', true, 22, 23, -5) });
+      tier0.push({ d: dWell, it: make('fetch_water', full ? 'Air Penuh' : 'Ambil Air', !full, 22, 23, -5) });
     }
     const dMotor = Math.hypot(px - FARM_MOTOR.x, pz - FARM_MOTOR.z);
     if (dMotor <= R + 0.2) tier0.push({ d: dMotor, it: make('ride_motor', 'Naik Motor', true, FARM_MOTOR.x, FARM_MOTOR.z, -8) });

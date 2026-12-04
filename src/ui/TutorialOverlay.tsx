@@ -55,8 +55,14 @@ const resolvePointer = (s: GameStore): string | null => {
   if (s.modals.upgradeShop) return 'upgradeshop-close|Tutup dulu';
   if (s.plantGesture) return 'swipe-pad|Geser bolak-balik!';
   if (s.modals.seedPicker) return s.seedTargetCell !== null ? 'plant-seed|Pilih benih ini!' : null;
-  // Naik Motor membuka pilihan tujuan → tunjuk Distrik Pasar Kota
-  if (s.modals.fastTravel) return t.step === 'GO_TO_MOTORBIKE' || t.step === 'BUY_SEED_IN_TOWN' ? 'travel-town|Pilih ini!' : 'fasttravel-close|Tutup dulu';
+  // Naik Motor membuka pilihan tujuan di semua lokasi:
+  //  • belum ke kota untuk beli benih → tunjuk Distrik Pasar Kota
+  //  • sedang di kota/distrik tetapi langkahnya di kebun (pulang, tanam, siram, …) → tunjuk Kebun
+  if (s.modals.fastTravel) {
+    if ((t.step === 'GO_TO_MOTORBIKE' || t.step === 'BUY_SEED_IN_TOWN') && s.location !== 'town') return 'travel-town|Pilih ini!';
+    if (s.location !== 'farm' && !(t.step === 'BUY_SEED_IN_TOWN' && s.location === 'town')) return 'travel-farm|Pilih Kebun!';
+    return 'fasttravel-close|Tutup dulu';
+  }
   const it = s.interaction;
   switch (t.step) {
     case 'MOVE':
@@ -74,7 +80,8 @@ const resolvePointer = (s: GameStore): string | null => {
     case 'INTERACTIVE_PLANT':
       return it?.kind === 'plant' ? 'action|Pencet ini!' : null;
     case 'INTERACTIVE_WATER':
-      if (it?.kind === 'fetch_water') return 'action|Pencet ini!';
+      // ember penuh → tombol sumur nonaktif: panah pindah ke tombol Siram (dekat tanaman kering)
+      if (it?.kind === 'fetch_water') return it.enabled ? 'action|Pencet ini!' : null;
       return it?.kind === 'water' && it.enabled ? 'action|Tahan tombol ini!' : null;
     case 'HARVEST_AND_SELL':
       if (it?.kind === 'harvest') return 'action|Pencet ini!';
@@ -94,7 +101,7 @@ const resolvePointer = (s: GameStore): string | null => {
 const RING_ONLY = new Set(['swipe-pad', 'hire-planter', 'hire-waterer', 'hire-seller']);
 const LABEL_H = 64; // tinggi label + panah
 /** Tombol di kanan kartu modal: label di KIRI tombol agar tak menutupi kartu di bawahnya */
-const LEFT_LABEL = new Set(['travel-town', 'cam-focus', 'cam-zoom-in']);
+const LEFT_LABEL = new Set(['travel-town', 'travel-farm', 'travel-district', 'cam-focus', 'cam-zoom-in']);
 const EDGE = 8;
 
 const TutorialPointer = () => {
@@ -419,7 +426,7 @@ export const TutorialOverlay = () => {
             : 'Naik motor lagi ke Pasar Kota untuk membeli benih, ya.';
         break;
       case 'RETURN_HOME_MOTORBIKE':
-        text = 'Benih sudah di tangan! Kembali ke motor di parkiran, lalu tekan Pulang ke Kebun.';
+        text = 'Benih sudah di tangan! Kembali ke motor di parkiran, tekan Naik Motor, lalu pilih Kebun.';
         break;
       case 'INTERACTIVE_PLANT':
         text = 'Dekati petak tanah kosong, tekan Tanam, pilih benih, lalu geser bolak-balik sampai bar penuh.';

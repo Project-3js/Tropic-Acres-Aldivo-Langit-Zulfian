@@ -472,3 +472,17 @@ Tidak ada mesh/draw call baru (panah 3D memakai ulang panah tutorial). Overlay m
 
 ### Uji otomatis
 `e2e_v111` 130/130 (guardrail kode, audit level/lokasi, Mail-First Spotlight, alur penuh Upgrade Karakter → Bengkel, Rumah & Kios, Hewan → Toko Pupuk → Elus & Tabur Pupuk, Kandang → Ambil Telur, Rekrut → Kelola Pekerja, Rina → Latih, 6 Quick Highlight, antrean tanpa tumpuk + jeda, Lewati tersimpan, migrasi save v1.10, Panduan Fitur + putar ulang, tata letak 740×360 / 800×360 / 915×412 / 932×430 / 1280×720) + regresi v1.10 50/50 · v1.9 102/102 · v1.8 65/65 · v1.7 71/71 · v1.6 70/70 · v1.5 84/84 · v1.0 46/46.
+
+## Versi 1.11.1 — Perbaikan UX: Tombol Air & Motor ke Semua Tujuan
+
+- **Tombol Sumur saat ember penuh:** tombol aksi menjadi **nonaktif** (`disabled`) bertuliskan **Air Penuh · Siap siram** dengan gaya "selesai" (biru redup). Menekannya — lewat sentuhan maupun keyboard — tidak menjalankan aksi, toast, atau suara. Begitu air terpakai (`water < waterMax`), tombol **Ambil Air · Isi ember** aktif kembali otomatis.
+- **Tutorial siram:** panah UI tidak pernah lagi menempel di tombol yang nonaktif. Saat ember penuh, panah UI lepas dari Sumur dan panah 3D langsung pindah ke petak tanaman kering; di dekat tanaman, panah menunjuk tombol **Siram** ("Tahan tombol ini!").
+- **Naik Motor di semua lokasi:** motor di Kebun, Distrik Pasar Kota, dan Distrik Pertanian Pak Tani selalu membuka menu **Naik Motor — Mau ke mana?** berisi tiga tujuan: Kebun (nama kebunmu), Distrik Pasar Kota, dan Distrik Pertanian Pak Tani (tetap terkunci sampai Lv. 3). Lokasi sekarang ditandai **📍 Lokasi Saat Ini** tanpa tombol berangkat, jadi dua tujuan lainnya bisa dipilih dengan 1 ketukan. Tombol aksi di dekat motor: **Naik Motor · Pilih Tujuan**.
+- **Rute langsung kota ↔ distrik:** semua 6 rute (kebun ↔ kota, kebun ↔ distrik, kota ↔ distrik) memakai animasi motor santai yang sama, teks perjalanan sesuai tujuan, posisi turun yang benar, dan `<Canvas>` tetap ter-mount.
+- **Tutorial & Panduan Fitur:** saat tutorial meminta pulang dari kota, panah di menu motor menunjuk **Kebun** ("Pilih Kebun!"). Panduan fitur kini mengarahkan rute langsung (mis. dari kota langsung ke Distrik Pak Tani) dan menyorot pilihan yang tepat di menu motor.
+
+## Versi 1.11.2 — Atap Sumur
+
+- Atap sumur kini berbentuk pelana normal **/\\** seperti atap rumah: papan belakang diputar −0,6 rad dan papan depan +0,6 rad sehingga keduanya naik dan bertemu rapat di puncak (sebelumnya tandanya terbalik sehingga membentuk **\\/**).
+- Balok bubungan duduk tepat di puncak pertemuan kedua papan; tinggi dua tiang penopang dihitung dari sisi bawah atap di garis bubungan sehingga tersambung pas — tidak melayang dan tidak tembus ke atas.
+- Tetap low-poly dan digabung ke geometri sumur yang sama (draw call tidak bertambah).

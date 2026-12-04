@@ -119,7 +119,7 @@ const ACTION_HINT: Record<InteractionKind, string> = {
   serve: 'Layani',
   help_water: 'Bantu',
   ride_motor: 'Pergi',
-  ride_home: 'Pulang',
+  ride_home: 'Pilih Tujuan',
   kiosk_toggle: 'Buka / Layani',
   research_board: 'Lihat tren',
   seed_shop: 'Belanja',
@@ -135,7 +135,10 @@ const actionText = (it: { kind: InteractionKind; label: string; enabled: boolean
     case 'water':
       return { title: it.label.replace('Tahan ', ''), hint: it.enabled ? 'Tahan' : 'Ember kosong' };
     case 'ride_motor':
-      return { title: 'Motor', hint: 'Pergi' };
+    case 'ride_home':
+      return { title: 'Naik Motor', hint: 'Pilih Tujuan' };
+    case 'fetch_water':
+      return it.enabled ? { title: 'Ambil Air', hint: 'Isi ember' } : { title: 'Air Penuh', hint: 'Siap siram' };
     case 'kiosk_toggle':
       if (!it.enabled) return { title: 'Kios', hint: 'Buka 06:00' };
       return it.label.startsWith('Tutup') ? { title: 'Kios', hint: 'Tutup' } : { title: 'Kios', hint: 'Buka / Layani' };
@@ -805,6 +808,8 @@ const ActionCluster = () => {
   const tutorial = useGameStore((s) => s.tutorial);
   const perform = useGameStore((s) => s.performInteraction);
   const openSeedPicker = useGameStore((s) => s.openSeedPicker);
+  // Sumur saat ember penuh: tombol benar-benar nonaktif (tanpa aksi/suara), gaya "selesai"
+  const waterFull = interaction?.kind === 'fetch_water' && !interaction.enabled;
   const pulse = tutorial.active && ACTION_STEPS.includes(tutorial.step) && interaction !== null && interaction.enabled;
   const isWater = interaction?.kind === 'water';
   const fert = useGameStore((s) => s.progress.fertilizer);
@@ -834,10 +839,12 @@ const ActionCluster = () => {
       )}
       <motion.button
         type="button"
-        className={`action-btn ${interaction ? (interaction.enabled ? '' : 'action-btn--muted') : 'action-btn--idle'} ${isWater ? 'action-btn--hold' : ''} ${pulse ? 'tutorial-pulse' : ''}`}
+        className={`action-btn ${interaction ? (interaction.enabled ? '' : 'action-btn--muted') : 'action-btn--idle'} ${waterFull ? 'action-btn--done' : ''} ${isWater ? 'action-btn--hold' : ''} ${pulse ? 'tutorial-pulse' : ''}`}
+        disabled={waterFull}
+        aria-disabled={waterFull || undefined}
         data-tutorial-target="action"
           data-guide-id="action"
-        whileTap={interaction ? { scale: 0.9 } : undefined}
+        whileTap={interaction && !waterFull ? { scale: 0.9 } : undefined}
         onPointerDown={(e) => {
           SoundEngine.unlock();
           // Validasi ganda: baca ulang aksi dari store (bukan nilai render lama) sebelum mulai menahan

@@ -91,6 +91,8 @@ interface StepDef {
   nav?: Dest;
   /** langkah surat (Mail-First Spotlight) */
   mail?: true;
+  /** langkah lanjutan di kebun: dari peta lain → arahkan naik motor & pilih "Kebun" (juga di dalam menu motor) */
+  farmFollow?: true;
 }
 
 interface GuideDef {
@@ -217,15 +219,15 @@ const mailStep = (): StepDef => ({
   },
 });
 
-/** Pulang dulu (bila di peta lain) → motor kebun → pilih tujuan */
+/** Naik motor (dari lokasi mana pun — rute langsung antar-distrik) → pilih tujuan */
 const goSteps = (dest: Dest, why: string): StepDef[] => [
   {
     nav: dest,
     view: (s) => {
       if (s.location !== 'farm' && s.location !== dest)
         return {
-          title: 'Pulang ke kebun dulu',
-          text: `Naik motor pulang ke kebun, lalu pilih tujuan “${DEST_NAME[dest]}”.`,
+          title: `Menuju ${DEST_NAME[dest]}`,
+          text: `${why} Naik motor di parkiran, lalu pilih “${DEST_NAME[dest]}” — bisa langsung tanpa pulang dulu.`,
           targets: actionIf(s, 'ride_home'),
           label: 'Naik motor!',
           world: motorWorld(s.location),
@@ -298,11 +300,17 @@ const shopStep = (tab: UiTabs['shop'], target: string, title: string, text: stri
       : { title, text, targets: [target], label: '', primary: MENGERTI },
 });
 
-/** panduan lanjutan di kebun: bila sedang di peta lain → arahkan pulang dulu */
+/** panduan lanjutan di kebun: bila sedang di peta lain → arahkan naik motor & pilih "Kebun" */
 const homeFirst = (s: S, what: string): ViewPart | null =>
   s.location === 'farm'
     ? null
-    : { title: 'Pulang ke kebun', text: `Naik motor pulang ke kebun untuk ${what}.`, targets: actionIf(s, 'ride_home'), label: 'Pulang!', world: motorWorld(s.location) };
+    : {
+        title: 'Pulang ke kebun',
+        text: `Naik motor di parkiran, lalu pilih “Kebun” untuk ${what}.`,
+        targets: actionIf(s, 'ride_home'),
+        label: 'Naik motor!',
+        world: motorWorld(s.location),
+      };
 
 const guideMail = (id: GuideId) => (s: S): MailItem | null => {
   const m = GUIDES[id].mail;
@@ -375,6 +383,7 @@ const DEFS: Record<GuideId, GuideDef> = {
     canStart: (s) => atFarm(s) && petRuntime.active,
     steps: [
       {
+        farmFollow: true,
         view: (s) =>
           homeFirst(s, 'mengelus hewanmu') ?? {
             title: `Elus ${s.progress.pet?.name ?? 'hewanmu'}`,
@@ -419,6 +428,7 @@ const DEFS: Record<GuideId, GuideDef> = {
     finish: (s, g) => !g.replay && fertStock(s) < g.snap.fert,
     steps: [
       {
+        farmFollow: true,
         view: (s) =>
           homeFirst(s, 'menabur pupuk') ?? {
             title: 'Tabur Pupuk',
@@ -451,6 +461,7 @@ const DEFS: Record<GuideId, GuideDef> = {
     finish: (s, g) => !g.replay && s.progress.stats.harvested.telur > g.snap.eggs,
     steps: [
       {
+        farmFollow: true,
         view: (s) =>
           homeFirst(s, 'mengambil telur') ?? {
             title: 'Ambil Telur',
@@ -491,6 +502,7 @@ const DEFS: Record<GuideId, GuideDef> = {
     canStart: (s) => atFarm(s),
     steps: [
       {
+        farmFollow: true,
         view: (s) =>
           homeFirst(s, 'mengatur pekerja') ?? {
             title: 'Kelola Pekerja',
@@ -543,6 +555,7 @@ const DEFS: Record<GuideId, GuideDef> = {
     canStart: (s) => atFarm(s),
     steps: [
       {
+        farmFollow: true,
         view: (s) =>
           homeFirst(s, 'membuka menu Kunjungi') ?? {
             title: 'Kunjungi Kebun Online',
@@ -796,12 +809,16 @@ const buildView = (s: S, g: G): GuideView | null => {
   const def = DEFS[g.id];
   const st = def.steps[g.step];
   if (!st || globallyHidden(s)) return null;
-  if (modalBlocks(s, st.modal)) return null;
-  const part = st.view(s, g);
+  if (modalBlocks(s, st.modal ?? (st.farmFollow ? 'fastTravel' : undefined))) return null;
+  let part = st.view(s, g);
+  // lanjutan di kebun & menu motor terbuka: dari peta lain tunjuk "Kebun"; di kebun sendiri sembunyikan
+  if (st.farmFollow && s.modals.fastTravel) {
+    part = s.location === 'farm' ? null : { title: 'Pulang ke kebun', text: 'Pilih “Kebun” untuk kembali.', targets: ['travel-farm'], label: 'Pilih Kebun!' };
+  }
   if (!part) return null;
   const meta = GUIDES[g.id];
   const tutorial = meta.kind === 'tutorial';
-  const inModal = !!st.modal && !!s.modals[st.modal];
+  const inModal = (!!st.modal && !!s.modals[st.modal]) || (!!st.farmFollow && s.modals.fastTravel);
   const counted = def.steps.filter((x) => !x.mail).length;
   const no = st.mail ? 0 : def.steps.slice(0, g.step + 1).filter((x) => !x.mail).length;
   const v: Omit<GuideView, 'key'> = {
