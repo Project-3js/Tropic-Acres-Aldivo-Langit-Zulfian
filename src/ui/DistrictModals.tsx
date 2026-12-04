@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowBigDown, Bike, Check, ChevronRight, Dumbbell, Egg, HardHat, Heart, Home, Leaf, Lock, PawPrint, Pause, Play, Sparkles, Store, Tractor, Zap } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { COOP_COST, COOP_EGGS_MAX, COOP_UNLOCK_LEVEL, CROPS, CROP_ORDER, EGG_PRICE, FERTILIZERS, FERTILIZER_ORDER } from '../data/catalog';
-import { PETS, PET_NAME_MAX, PET_ORDER, PET_UNLOCK_LEVEL } from '../data/pets';
+import { PETS, PET_EXP, PET_NAME_MAX, PET_ORDER, PET_UNLOCK_LEVEL } from '../data/pets';
 import { BASIC_WORKERS, DISTRICT_OPEN_LEVEL, DISTRICT_UNLOCK_LEVEL, WORKERS, WORKER_ORDER, WORKER_SPEED, workerUnlocked } from '../data/workers';
 import { bigModalOpen, districtUnlocked, hiredWorkers, useGameStore } from '../store/useGameStore';
 import { SoundEngine } from '../systems/SoundEngine';
@@ -388,7 +388,7 @@ const PetCoopTab = () => {
                 {pet.name} <span className="balai-card__tag">{PETS[pet.kind].label}</span>
               </p>
               <p className="balai-card__desc">
-                Mengikutimu di kebun. Dekati lalu ketuk <b>“Elus {pet.name}”</b>: +10 EXP (1× sehari) & langkah +10% selama 2 menit.
+                Mengikutimu di kebun. Dekati lalu ketuk <b>“Elus {pet.name}”</b>: +{PET_EXP} EXP (1× sehari) & langkah +10% selama 2 menit.
                 {pet.lastPetDay === day ? ' Sudah dielus hari ini ❤️' : ''}
               </p>
             </div>

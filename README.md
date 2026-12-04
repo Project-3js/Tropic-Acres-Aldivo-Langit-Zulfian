@@ -486,3 +486,32 @@ Tidak ada mesh/draw call baru (panah 3D memakai ulang panah tutorial). Overlay m
 - Atap sumur kini berbentuk pelana normal **/\\** seperti atap rumah: papan belakang diputar −0,6 rad dan papan depan +0,6 rad sehingga keduanya naik dan bertemu rapat di puncak (sebelumnya tandanya terbalik sehingga membentuk **\\/**).
 - Balok bubungan duduk tepat di puncak pertemuan kedua papan; tinggi dua tiang penopang dihitung dari sisi bawah atap di garis bubungan sehingga tersambung pas — tidak melayang dan tidak tembus ke atas.
 - Tetap low-poly dan digabung ke geometri sumur yang sama (draw call tidak bertambah).
+
+## Versi 1.12 — Rebalancing Level & EXP + Highlight Instan
+
+### Kurva level baru (koin tidak berubah, hanya EXP yang ditekan)
+| Naik level | EXP dibutuhkan | EXP kumulatif |
+|---|---|---|
+| Lv. 1 → 2 | 120 | 120 |
+| Lv. 2 → 3 | 220 | 340 |
+| Lv. 3 → 4 | 360 | 700 |
+| Lv. 4 → 5 | 540 | 1.240 |
+| Lv. 5 → 6 | 760 | 2.000 |
+| Lv. 6 → 7 | 1.020 | 3.020 |
+| Lv. 7 → 8 | 1.350 | 4.370 |
+| Lv. 8+ (bila batas level dinaikkan) | +380 … +500 per level | — |
+
+EXP: tanam 1–2 (benih Lv. 3+ = 2), siram 1, panen 2–4 sesuai tier benih (+3 Panen Emas; berlaku juga untuk Rina), layani 3 (tren 5), VIP 10–12, bersihkan 2 per rintangan (juga borongan), elus hewan 5, bantu siram online 5, tugas harian 8–20 (tipis naik per level) + bonus 3/3 +15, pencapaian 0 EXP (koin & piala), rekap harian 5 + koin/80 (maks. 30), bangun tidur Rumah T2 +8 / T3 +18, tutorial 25.
+
+**Migrasi save:** level tidak pernah diturunkan. EXP lama dipetakan proporsional ke kurva baru (persentase bar EXP sama) sehingga selalu berada di rentang valid level tsb.; naik level lama yang tertunda tetap diberikan lengkap dengan hadiahnya; hadiah EXP tugas yang belum diklaim disesuaikan.
+
+### Highlight instan
+- **Bus peristiwa** (`systems/guideEvents.ts`): store memancarkan momen langsung di titik kejadian — Panen Emas (`harvestCell` & Rina), VIP tiba di antrean, pagar diperluas, adopsi hewan, kandang terpasang, beli pupuk.
+- **Antrean prioritas:** `urgent` (Panen Emas, VIP, Pasar Raya, Bersihkan Lahan, lanjutan Hewan/Kandang/Pupuk) selalu di depan dan boleh **menyela** panduan normal yang sedang berjalan; panduan normal itu disimpan lalu **dilanjutkan di langkah yang sama**. `normal` = surat fitur Pak Tani, Kunjungi Online, Buku Panen & Pencapaian.
+- **Cepat & responsif:** interval 200 ms + pemicu langsung saat penghalang selesai (±300–350 ms setelah motor tiba / tidur / naik level / tutorial selesai; seketika saat modal ditutup). Toast surat fitur ditunda bila ada toast lain — tidak lagi menahan panduan.
+- **Banner non-blokir** Panen Emas & VIP tetap tampil saat pemain berjalan/menanam.
+- **Stale guard:** Panen Emas hanya tampil selama ada Tanaman Emas matang atau hasil emas di keranjang; VIP hanya selama VIP masih menunggu — tidak ada panah basi.
+- **Kartu di dalam modal** kini memilih posisi yang paling sedikit menutupi tombol/tab modal (termasuk sudut bawah), sehingga modal tetap bisa dipakai tanpa menutup kartu.
+- *Uji otomatis (mode dev saja):* `window.__TA_GUIDES_OFF = true` menjeda tampilan Panduan Fitur (antrean tetap berjalan) agar skrip uji fitur lain tidak terhalang kartu.
+
+**Akar masalah delay (v1.11):** pemicu Panen Emas sudah masuk antrean saat itu juga, tetapi (1) sutradara hanya mengizinkan SATU panduan aktif dan tidak bisa menyelanya — mini-tutorial level seperti *Upgrade Karakter* (surat → motor → kota → Bengkel) tetap aktif berjam-jam permainan sampai diselesaikan/dilewati, biasanya keesokan harinya; (2) antrean diurutkan kaku menurut `GUIDE_ORDER`, di mana sorotan momen (Emas, VIP) berada paling belakang di bawah semua panduan level; (3) aktivasi menunggu layar "tenang" tanpa toast selama 1,2 dtk + jeda 2,5 dtk + 4 dtk setelah memuat — saat bertani aktif toast terus muncul (termasuk toast "✨ Panen Emas!" itu sendiri), dan VIP keburu pulang sehingga terbuang dari antrean.

@@ -48,7 +48,7 @@ const TIPS: Array<{ icon: ReactNode; title: string; text: string; tint: string }
   { icon: <Paintbrush size={22} />, title: 'Mode Dekor', text: 'Pasang sprinkler, lentera, jalan setapak, dan ganti warna tenda kios.', tint: '#FDEAF0' },
   { icon: <Heart size={22} />, title: 'Kunjungi', text: 'Mampir ke kebun tetangga, bantu siram, dan beri Like.', tint: '#FDE4E4' },
   { icon: <Sparkles size={22} />, title: 'Panen Emas ✨', text: 'Tanaman matang berpeluang 10% jadi emas (45% dengan Pupuk Emas). Hasil emas laku 2,5× lipat.', tint: '#FFF4CF' },
-  { icon: <Star size={22} />, title: 'Pelanggan VIP', text: 'Mulai Hari ke-3: Chef & Turis memesan 2 jenis sekaligus, membayar 1,8× + 25 EXP.', tint: '#FFF1DA' },
+  { icon: <Star size={22} />, title: 'Pelanggan VIP', text: 'Mulai Hari ke-3: Chef & Turis memesan 2 jenis sekaligus, membayar 1,8× + 10–12 EXP.', tint: '#FFF1DA' },
   { icon: <PartyPopper size={22} />, title: 'Hari Pasar Raya', text: 'Tiap 7 hari: pelanggan lebih ramai, VIP lebih sering & semua penjualan kios +25%.', tint: '#FDEAF0' },
   { icon: <PawPrint size={22} />, title: 'Hewan & Kandang', text: 'Di Balai Tani (Lv. 3+): adopsi kucing/anjing (elus = +10% jalan) & Kandang Ayam (Lv. 4) bertelur tiap pagi.', tint: '#E9F7DF' },
 ];

@@ -32,8 +32,8 @@ export const PETS: Record<PetKind, PetDef> = {
     colors: { main: '#E0A15A', belly: '#FFF6E8', accent: '#8B5A2B' },
   },
 };
-/** Elus: +10 EXP (1× sehari) & langkah +10% selama 2 menit */
-export const PET_EXP = 10;
+/** Elus: +5 EXP (1× sehari) & langkah +10% selama 2 menit */
+export const PET_EXP = 5;
 export const PET_BUFF_MS = 120000;
 export const PET_BUFF_SPEED = 1.1;
 export const PET_NAME_MAX = 14;

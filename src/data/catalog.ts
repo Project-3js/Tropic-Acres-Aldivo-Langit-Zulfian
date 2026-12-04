@@ -73,8 +73,28 @@ export const cropsUnlockedAt = (level: number): CropId[] => CROP_ORDER.filter((c
 // ============================================================================
 /** v1.8: batas level naik dari 5 → 8 (Tier 3 bangunan & Rina terbuka di Lv. 7) */
 export const MAX_LEVEL = 8;
-/** EXP kumulatif yang dibutuhkan untuk MENCAPAI level i */
-export const LEVEL_EXP = [0, 0, 100, 260, 520, 900, 1400, 2000, 2800];
+/**
+ * v1.12 — kurva level baru (pacing: Lv. 2–3 di Hari ke-2–3, Lv. 4 di Hari ke-4–5, Lv. 5 di Hari ke-6–7,
+ * Lv. 7 di Hari ke-10–13). EXP yang dibutuhkan untuk naik dari level i ke i+1.
+ * Lv. 8+ (bila MAX_LEVEL kelak dinaikkan) bertambah progresif +380 … +500 per level.
+ */
+export const expToNextLevel = (level: number): number => {
+  const table = [0, 120, 220, 360, 540, 760, 1020, 1350];
+  if (level < table.length) return table[Math.max(1, level)];
+  let need = table[table.length - 1];
+  for (let lv = table.length; lv <= level; lv++) need += Math.min(500, 380 + (lv - table.length) * 40);
+  return need;
+};
+/** EXP kumulatif yang dibutuhkan untuk MENCAPAI level i (dibangun dari expToNextLevel) */
+export const LEVEL_EXP: number[] = (() => {
+  const out = [0, 0];
+  for (let lv = 2; lv <= 8; lv++) out[lv] = out[lv - 1] + expToNextLevel(lv - 1);
+  return out;
+})();
+/** kurva lama (v1.0–v1.11) — hanya untuk migrasi save: posisi EXP di dalam level dipertahankan proporsional */
+export const LEGACY_LEVEL_EXP = [0, 0, 100, 260, 520, 900, 1400, 2000, 2800];
+/** versi kurva EXP di save (PlayerProgress.expVersion) */
+export const EXP_CURVE_VERSION = 2;
 export const LEVEL_COIN_REWARD: Record<number, number> = { 2: 150, 3: 300, 4: 500, 5: 800, 6: 1000, 7: 1400, 8: 2000 };
 export const levelForExp = (exp: number): number => {
   let lv = 1;
@@ -88,7 +108,19 @@ export const levelProgress = (level: number, exp: number): number => {
   return Math.min(1, Math.max(0, (exp - a) / (b - a)));
 };
 
-export const EXP_REWARD = { plant: 5, water: 4, harvest: 8, serve: 12, serveTrend: 18, clear: 15 } as const;
+/**
+ * v1.12 — EXP aksi rutin (koin TIDAK berubah, hanya EXP yang ditekan).
+ * Tanam 1–2 & panen 2–4 bergantung tier benih (lihat plantExp / harvestExp), Panen Emas +3.
+ */
+export const EXP_REWARD = { plant: 1, water: 1, harvest: 2, serve: 3, serveTrend: 5, clear: 2, golden: 3 } as const;
+/** tier benih: Lv. 1 (Wortel, Tomat) = 1 · Lv. 2–3 = 2 · Lv. 4+ = 3 */
+const seedTier = (cropId: CropId): number => (CROPS[cropId].unlockLevel >= 4 ? 3 : CROPS[cropId].unlockLevel >= 2 ? 2 : 1);
+/** Menanam: 1 EXP (benih Lv. 1–2) atau 2 EXP (benih Lv. 3+) per petak */
+export const plantExp = (cropId: CropId): number => (CROPS[cropId].unlockLevel >= 3 ? 2 : 1);
+/** Memanen (pemain / Rina): 2–4 EXP per tanaman sesuai tier benih, Panen Emas +3 */
+export const harvestExp = (cropId: CropId, golden: boolean): number => 1 + seedTier(cropId) + (golden ? EXP_REWARD.golden : 0);
+/** Bonus EXP rekap harian (dulu 25 + koin/20): kecil & dibatasi agar tidur tidak melompatkan level */
+export const recapBonusExp = (coinsToday: number): number => Math.min(30, 5 + Math.floor(Math.max(0, coinsToday) / 80));
 
 export interface UpgradeDef {
   stat: UpgradeStat;
@@ -165,10 +197,10 @@ export const HOUSE_TIERS: Record<BuildingTier, BuildingTierDef & { basketBonus: 
     cost: 1200,
     level: 4,
     basketBonus: 20,
-    wakeExp: 15,
+    wakeExp: 8,
     comfortSpeed: 1,
     look: 'Atap rapi bercerobong, teras kayu lebih luas, jendela berbingkai & pot bunga.',
-    perks: ['Keranjang Panen +20', '+15 EXP tiap bangun tidur'],
+    perks: ['Keranjang Panen +20', '+8 EXP tiap bangun tidur'],
   },
   3: {
     tier: 3,
@@ -176,10 +208,10 @@ export const HOUSE_TIERS: Record<BuildingTier, BuildingTierDef & { basketBonus: 
     cost: 3000,
     level: 7,
     basketBonus: 50,
-    wakeExp: 40,
+    wakeExp: 18,
     comfortSpeed: 1.2,
     look: 'Atap tropis bertingkat, beranda berpagar, aksen batu alam & lampu teras hangat.',
-    perks: ['Keranjang Panen +50', '+40 EXP tiap bangun tidur', 'Gerak +20% di sekitar rumah'],
+    perks: ['Keranjang Panen +50', '+18 EXP tiap bangun tidur', 'Gerak +20% di sekitar rumah'],
   },
 };
 export const KIOSK_TIERS: Record<BuildingTier, BuildingTierDef & { slots: number; priceBonus: number }> = {
@@ -266,7 +298,8 @@ export const VIP_START_DAY = 3;
 export const VIP_CHANCE = 0.2;
 export const VIP_CHANCE_MARKET = 0.35;
 export const VIP_PAY_MULT = 1.8;
-export const VIP_BONUS_EXP = 25;
+/** v1.12: pelanggan VIP total 10–12 EXP (layani 3/5 + bonus 7) */
+export const VIP_BONUS_EXP = 7;
 
 /** Kandang Ayam (Lv. 4, 500 Koin) — 2×4 petak di samping kanan rumah (antara rumah & sumur) */
 export const COOP_RECT = { minX: 19, maxX: 20, minZ: 22, maxZ: 25 };
@@ -657,7 +690,8 @@ export const WATER_MAX = 6;
 export const SPRINKLER_INTERVAL_MS = 4000;
 export const INTERACT_RADIUS = 1.8;
 export const TUTORIAL_REWARD = 100;
-export const TUTORIAL_EXP = 20;
+/** v1.12: hadiah tutorial utama 25 EXP (di bawah syarat Lv. 2 = 120 → tidak langsung naik level) */
+export const TUTORIAL_EXP = 25;
 
 export const createStarterProgress = (): PlayerProgress => {
   const seeds = emptyCropCounter();
@@ -703,6 +737,7 @@ export const createStarterProgress = (): PlayerProgress => {
     online: freshOnlineIdentity(),
     seenFeatureGuides: {},
     guideVersion: 1,
+    expVersion: EXP_CURVE_VERSION,
   };
 };
 

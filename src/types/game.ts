@@ -338,6 +338,8 @@ export interface PlayerProgress {
   seenFeatureGuides: Record<string, boolean>;
   /** v1.11 — versi migrasi panduan (0 = save lama, belum diturunkan dari progres) */
   guideVersion: number;
+  /** v1.12 — versi kurva EXP (1 = kurva lama v1.0–v1.11, 2 = kurva seimbang v1.12) */
+  expVersion: number;
 }
 
 export type TutorialStep =

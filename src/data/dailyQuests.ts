@@ -4,7 +4,12 @@ import { CROPS, CROP_ORDER } from './catalog';
 // ============================================================================
 // 3 Daily Quest dari Pak Tani — disesuaikan level & hanya memakai tanaman yang sudah terbuka
 // ============================================================================
-export const QUEST_BONUS = { coins: 100, exp: 30 } as const;
+/** v1.12: bonus 3/3 tugas — koin tetap menguntungkan, EXP ditekan (+15) */
+export const QUEST_BONUS = { coins: 100, exp: 15 } as const;
+/** v1.12: EXP per tugas harian 8–20 (tipis bertambah dengan level; tugas Bersihkan/Layani +2) */
+const QUEST_EXP_BY_LEVEL = [8, 8, 9, 11, 13, 15, 16, 17, 18];
+export const questExp = (level: number, kind: QuestKind): number =>
+  Math.min(20, QUEST_EXP_BY_LEVEL[Math.min(QUEST_EXP_BY_LEVEL.length - 1, Math.max(1, level))] + (kind === 'clear' || kind === 'serve' ? 2 : 0));
 
 const mulberry = (seed: number) => {
   let a = seed >>> 0;
@@ -81,7 +86,7 @@ export const generateDailyQuests = ({ day, level, obstaclesInside, trend }: Ques
       target,
       progress: 0,
       rewardCoins: Math.round((25 + level * 10 + (kind === 'earn' ? target * 0.15 : target * weight)) / 5) * 5,
-      rewardExp: 12 + level * 3 + (kind === 'clear' || kind === 'serve' ? 6 : 0),
+      rewardExp: questExp(level, kind),
       claimed: false,
     };
   });

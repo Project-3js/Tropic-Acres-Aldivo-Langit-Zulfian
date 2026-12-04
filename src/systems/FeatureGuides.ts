@@ -25,6 +25,7 @@ import type { GameLocation, MailItem, ModalId } from '../types/game';
 import { obstaclesInsideFence } from './BulkClear';
 import { isGoldenRipe } from './CropMath';
 import { petRuntime } from './PetRuntime';
+import { onGuideEvent } from './guideEvents';
 import { playerRuntime } from './runtime';
 import { SoundEngine } from './SoundEngine';
 
@@ -102,6 +103,8 @@ interface GuideDef {
   canStart?: (s: S) => boolean;
   /** pemicu sesaat: bila saat giliran tiba pemicunya sudah tidak berlaku → keluar antrean (dicoba lagi lain waktu) */
   transient?: boolean;
+  /** v1.12 — banner momen live non-blokir: tetap tampil saat pemain menanam (geser benih) / berjalan */
+  liveBanner?: true;
   /** fitur sudah dipakai sebelum panduan sempat tampil → tandai selesai tanpa ditampilkan */
   used?: (s: S) => boolean;
   /** selesai otomatis saat pemain mencoba fiturnya */
@@ -124,13 +127,15 @@ const hiredCount = (s: S) => Object.values(s.progress.workers).filter((w) => w.h
 const speedSum = (s: S) => sum(Object.values(s.progress.workers).map((w) => w.speedLevel));
 const fertStock = (s: S) => s.progress.fertilizer.subur + s.progress.fertilizer.emas;
 const atFarm = (s: S) => s.location === 'farm';
+/** jumlah hasil panen emas yang masih ada di keranjang */
+const goldenStock = (s: S): number => sum(Object.values(s.progress.goldenHarvest));
 const vipWaiting = (s: S) => s.npcs.find((n) => !!n.vip && n.phase === 'WAITING') ?? null;
 
 let goldCache: { farm: unknown; t: number; cell: number } = { farm: null, t: 0, cell: -1 };
 /** petak Tanaman Emas matang (−1 bila tidak ada) — di-cache per objek farm / 1 dtk */
 const goldenCell = (s: S): number => {
   const now = Date.now();
-  if (goldCache.farm === s.farm && now - goldCache.t < 1000) return goldCache.cell;
+  if (goldCache.farm === s.farm && now - goldCache.t < 400) return goldCache.cell;
   const o = s.farm.gridObjects.find((x) => x.crop && isGoldenRipe(x.crop, now));
   goldCache = { farm: s.farm, t: now, cell: o ? cellIndex(o.x, o.z) : -1 };
   return goldCache.cell;
@@ -675,6 +680,7 @@ const DEFS: Record<GuideId, GuideDef> = {
   highlight_vip_customer: {
     trigger: (s) => atFarm(s) && s.progress.dayCount >= VIP_START_DAY && vipWaiting(s) !== null,
     transient: true,
+    liveBanner: true,
     canStart: (s) => atFarm(s),
     used: (s) => s.progress.stats.vipServed > 0,
     steps: [
@@ -696,7 +702,10 @@ const DEFS: Record<GuideId, GuideDef> = {
     ],
   },
   highlight_first_golden_crop: {
-    trigger: (s) => s.progress.stats.goldenTotal > 0 || (atFarm(s) && goldenCell(s) >= 0),
+    // v1.12 stale guard: hanya relevan selama ada Tanaman Emas matang di kebun ATAU hasil emas di keranjang
+    trigger: (s) => goldenStock(s) > 0 || (atFarm(s) && goldenCell(s) >= 0),
+    transient: true,
+    liveBanner: true,
     canStart: (s) => atFarm(s),
     steps: [
       {
@@ -706,7 +715,7 @@ const DEFS: Record<GuideId, GuideDef> = {
             title: 'Panen Emas!',
             emoji: '✨',
             text:
-              s.progress.stats.goldenTotal > 0
+              goldenStock(s) > 0
                 ? 'Selamat! Kamu mendapat Panen Emas! Hasil panen berkilau ini bernilai 2,5× lipat saat dijual di Kios.'
                 : 'Tanaman Emas muncul di kebunmu! Panen hasil berkilau ini — nilainya 2,5× lipat saat dijual di Kios.',
             targets: ['basket-pill'],
@@ -752,8 +761,8 @@ const OTHER_MODALS: ModalId[] = [
   'workers',
 ];
 
-/** kondisi global: panduan disembunyikan (antrean & langkah tetap berjalan) */
-const globallyHidden = (s: S): boolean =>
+/** penghalang keras: panduan apa pun disembunyikan (antrean & langkah tetap berjalan) */
+const hardHidden = (s: S): boolean =>
   s.screen !== 'PLAYING' ||
   s.tutorial.active ||
   s.mode !== 'play' ||
@@ -762,8 +771,9 @@ const globallyHidden = (s: S): boolean =>
   s.sleeping ||
   s.recap !== null ||
   s.levelUps.length > 0 ||
-  s.workerTut !== 'off' ||
-  s.plantGesture !== null;
+  s.workerTut !== 'off';
+/** kondisi global: panduan disembunyikan — banner momen live (Panen Emas, VIP) tetap boleh saat geser-tanam */
+const globallyHidden = (s: S, liveBanner = false): boolean => hardHidden(s) || (!liveBanner && s.plantGesture !== null);
 
 const modalBlocks = (s: S, allowed?: ModalId): boolean => OTHER_MODALS.some((id) => id !== allowed && s.modals[id]);
 
@@ -808,7 +818,7 @@ const firstStep = (def: GuideDef, s: S, replay: boolean, mailId: string | null):
 const buildView = (s: S, g: G): GuideView | null => {
   const def = DEFS[g.id];
   const st = def.steps[g.step];
-  if (!st || globallyHidden(s)) return null;
+  if (!st || globallyHidden(s, !!def.liveBanner)) return null;
   if (modalBlocks(s, st.modal ?? (st.farmFollow ? 'fastTravel' : undefined))) return null;
   let part = st.view(s, g);
   // lanjutan di kebun & menu motor terbuka: dari peta lain tunjuk "Kebun"; di kebun sendiri sembunyikan
@@ -896,13 +906,47 @@ export const useGuideWorldActive = (): boolean => useSyncExternalStore(subscribe
 const get = () => useGameStore.getState();
 const set = (p: Partial<GameStore>) => useGameStore.setState(p);
 
-const GAP_MS = 2500;
-const LOAD_GAP_MS = 4000;
-const CLEAR_GAP_MS = 1200;
+// v1.12 — antrean prioritas & pemrosesan cepat
+//  • urgent (momen live di layar) selalu di DEPAN antrean dan boleh menyela panduan normal yang sedang
+//    berjalan (panduan normal disimpan lalu dilanjutkan tepat di langkah yang sama setelahnya).
+//  • antrean diproses ±300–500 ms setelah penghalang selesai (modal ditutup, motor tiba, tutorial selesai).
+export type GuidePriority = 'urgent' | 'normal';
+const URGENT_ORDER: GuideId[] = [
+  'highlight_first_golden_crop',
+  'highlight_vip_customer',
+  'highlight_grand_market',
+  'highlight_bulk_clear',
+  'guide_pet_followup',
+  'guide_chicken_coop_followup',
+  'guide_fertilizer_followup',
+];
+export const guidePriority = (id: GuideId): GuidePriority => (URGENT_ORDER.includes(id) ? 'urgent' : 'normal');
+
+const TICK_MS = 200;
+/** jeda sebelum panduan NORMAL berikutnya (panduan level/surat tetap tidak beruntun) */
+const GAP_MS = 2000;
+/** jeda sebelum momen URGENT (Panen Emas, VIP, …) — hampir seketika */
+const URGENT_GAP_MS = 350;
+/** jeda melanjutkan panduan normal yang tadi disela */
+const RESUME_GAP_MS = 700;
+const LOAD_GAP_MS = 1500;
+/** penghalang (modal, motor, tidur, tutorial…) harus sudah selesai selama ini → total respons ±300–500 ms */
+const CLEAR_GAP_MS = 300;
 let lastEndAt = 0;
 let playingSince = 0;
 let clearSince = 0;
 let saveTimer = 0;
+/** panduan normal yang disela momen urgent → dilanjutkan di langkah yang sama */
+const suspended = new Map<GuideId, G>();
+
+const sortQueue = (ids: GuideId[]): GuideId[] => {
+  const set_ = new Set(ids);
+  const urgent = URGENT_ORDER.filter((id) => set_.has(id));
+  const resumed = GUIDE_ORDER.filter((id) => set_.has(id) && !URGENT_ORDER.includes(id) && suspended.has(id));
+  const normal = GUIDE_ORDER.filter((id) => set_.has(id) && !URGENT_ORDER.includes(id) && !suspended.has(id));
+  return [...urgent, ...resumed, ...normal];
+};
+const gapFor = (id: GuideId): number => (guidePriority(id) === 'urgent' ? URGENT_GAP_MS : suspended.has(id) ? RESUME_GAP_MS : GAP_MS);
 
 const queueSave = () => {
   window.clearTimeout(saveTimer);
@@ -916,7 +960,10 @@ const markSeen = (ids: GuideId[]) => {
   if (ids.length === 0) return;
   const s = get();
   const seen = { ...s.progress.seenFeatureGuides };
-  ids.forEach((id) => (seen[id] = true));
+  ids.forEach((id) => {
+    seen[id] = true;
+    suspended.delete(id);
+  });
   set({ progress: { ...s.progress, seenFeatureGuides: seen }, featureGuideQueue: s.featureGuideQueue.filter((x) => !ids.includes(x)) });
 };
 
@@ -925,6 +972,7 @@ const endGuide = (id: GuideId) => {
   const s = get();
   const g = s.activeFeatureGuide;
   if (!g || g.id !== id) return;
+  suspended.delete(id);
   set({
     activeFeatureGuide: null,
     featureGuideQueue: s.featureGuideQueue.filter((x) => x !== id),
@@ -935,9 +983,29 @@ const endGuide = (id: GuideId) => {
   queueSave();
 };
 
+/** toast surat fitur: bila toast lain sedang tampil (HUD hanya 1), tunggu sebentar agar tidak menimpanya */
+const deliverMailToast = (text: string, tries = 0) => {
+  const s = get();
+  if (s.toasts.length > 0 && tries < 5) {
+    window.setTimeout(() => deliverMailToast(text, tries + 1), 1200);
+    return;
+  }
+  SoundEngine.play('pop');
+  s.pushToast(text, 'success');
+};
+
 const activate = (id: GuideId, replay: boolean) => {
   const s = get();
   const def = DEFS[id];
+  // lanjutkan panduan normal yang tadi disela momen urgent (langkah, cuplikan & surat dipertahankan)
+  const resume = suspended.get(id);
+  if (resume && !replay) {
+    suspended.delete(id);
+    set({ activeFeatureGuide: { ...resume }, featureGuideQueue: s.featureGuideQueue.filter((x) => x !== id) });
+    evaluate();
+    return;
+  }
+  suspended.delete(id);
   let mailId = def.mailId?.(s) ?? null;
   let progress = s.progress;
   let delivered = false;
@@ -955,17 +1023,23 @@ const activate = (id: GuideId, replay: boolean) => {
   }
   const g: G = { id, step: firstStep(def, { ...s, progress }, replay, mailId), startedAt: Date.now(), replay, snap: snapOf(s), mailId };
   set({ activeFeatureGuide: g, featureGuideQueue: s.featureGuideQueue.filter((x) => x !== id), progress });
-  if (delivered) {
-    SoundEngine.play('pop');
-    get().pushToast(`✉️ Surat fitur baru dari Pak Tani: ${GUIDES[id].mail?.title ?? GUIDES[id].name}`, 'success');
-  }
+  if (delivered) deliverMailToast(`✉️ Surat fitur baru dari Pak Tani: ${GUIDES[id].mail?.title ?? GUIDES[id].name}`);
   evaluate();
 };
 
-/** bisa mulai tampil sekarang? (langkah awalnya tidak terhalang modal lain) */
+/** bisa mulai tampil sekarang? (masih relevan & langkah awalnya tidak terhalang modal lain) */
 const startable = (id: GuideId, s: S): boolean => {
   const def = DEFS[id];
+  if (globallyHidden(s, !!def.liveBanner)) return false;
+  if (def.transient && !def.trigger(s)) return false;
   if (def.canStart && !def.canStart(s)) return false;
+  const resume = suspended.get(id);
+  if (resume) {
+    const k = resolveStep(def, s, resume);
+    if (k >= def.steps.length) return true;
+    const st = def.steps[k];
+    return !modalBlocks(s, st.modal ?? (st.farmFollow ? 'fastTravel' : undefined));
+  }
   const mailId = def.mailId?.(s) ?? null;
   const step0 = firstStep(def, s, false, mailId);
   if (def.steps[step0]?.mail) return !modalBlocks(s, 'mail');
@@ -973,7 +1047,15 @@ const startable = (id: GuideId, s: S): boolean => {
   const k = resolveStep(def, s, g);
   if (k >= def.steps.length) return true; // langsung selesai (tandai)
   const st = def.steps[k];
-  return !modalBlocks(s, st.modal) && st.view(s, { ...g, step: k }) !== null;
+  return !modalBlocks(s, st.modal ?? (st.farmFollow ? 'fastTravel' : undefined)) && st.view(s, { ...g, step: k }) !== null;
+};
+
+/** panduan normal sedang di tengah langkah di dalam modal/surat → jangan disela (tunggu modal ditutup) */
+const activeBusy = (s: S, g: G): boolean => {
+  const st = DEFS[g.id]?.steps[g.step];
+  if (!st) return false;
+  if (st.mail) return s.modals.mail;
+  return !!st.modal && !!s.modals[st.modal];
 };
 
 let evaluating = false;
@@ -1037,82 +1119,149 @@ const evaluateOnce = () => {
   publish(buildView(s, g));
 };
 
+/** tambahkan panduan yang baru terpicu ke antrean prioritas; buang yang sudah dipakai pemain */
+const refreshQueue = (s: S) => {
+  const seen = s.progress.seenFeatureGuides;
+  const active = s.activeFeatureGuide;
+  const used: GuideId[] = [];
+  let queue = s.featureGuideQueue;
+  let changed = false;
+  for (const id of GUIDE_ORDER) {
+    if (seen[id] || active?.id === id) continue;
+    const def = DEFS[id];
+    if (!suspended.has(id) && def.used?.(s)) {
+      used.push(id);
+      continue;
+    }
+    if (!queue.includes(id) && (suspended.has(id) || def.trigger(s))) {
+      queue = [...queue, id];
+      changed = true;
+    }
+  }
+  if (used.length > 0) {
+    queue = queue.filter((x) => !used.includes(x));
+    markSeen(used);
+    changed = true;
+  }
+  const sorted = sortQueue(queue);
+  if (changed || sorted.join() !== get().featureGuideQueue.join()) set({ featureGuideQueue: sorted });
+};
+
+/** hanya untuk uji otomatis lama di mode dev: antrean tetap terisi tetapi tidak ada panduan yang ditampilkan */
+const guidesPausedForTests = (): boolean =>
+  import.meta.env.DEV && typeof window !== 'undefined' && (window as unknown as { __TA_GUIDES_OFF?: boolean }).__TA_GUIDES_OFF === true;
+
+/** pilih & tampilkan panduan berikutnya (atau sela panduan normal dengan momen urgent) */
+const processQueue = (now: number) => {
+  if (guidesPausedForTests()) return;
+  const cur = get();
+  if (cur.featureGuideQueue.length === 0) {
+    clearSince = 0;
+    return;
+  }
+  // penghalang keras (motor, tidur, rekap, naik level, mode lain…) → tunggu; mulai hitung saat selesai
+  if (hardHidden(cur)) {
+    clearSince = 0;
+    return;
+  }
+  if (!clearSince) clearSince = now;
+  if (now - clearSince < CLEAR_GAP_MS || now - playingSince < LOAD_GAP_MS) return;
+  const active = cur.activeFeatureGuide;
+  const dropped: GuideId[] = [];
+  let pickId: GuideId | null = null;
+  for (const id of cur.featureGuideQueue) {
+    const def = DEFS[id];
+    // stale guard: momen sesaat yang sudah tidak relevan (VIP sudah pulang, emas sudah habis) → keluar antrean
+    if (def.transient && !def.trigger(cur)) {
+      dropped.push(id);
+      continue;
+    }
+    if (active) {
+      // hanya momen urgent yang boleh menyela panduan normal yang sedang berjalan
+      if (guidePriority(id) !== 'urgent' || guidePriority(active.id) === 'urgent' || activeBusy(cur, active)) continue;
+    } else if (now - lastEndAt < gapFor(id)) continue;
+    if (startable(id, cur)) {
+      pickId = id;
+      break;
+    }
+  }
+  if (dropped.length) set({ featureGuideQueue: get().featureGuideQueue.filter((x) => !dropped.includes(x)) });
+  if (!pickId) return;
+  if (active) {
+    // sela: simpan panduan normal (langkahnya) lalu kembalikan ke antrean untuk dilanjutkan sesudahnya
+    suspended.set(active.id, { ...active });
+    set({ activeFeatureGuide: null, featureGuideQueue: sortQueue([...get().featureGuideQueue, active.id]) });
+    publish(null);
+  }
+  activate(pickId, false);
+};
+
 const tick = () => {
   const s = get();
   const now = Date.now();
   if (s.screen !== 'PLAYING') {
     playingSince = 0;
     clearSince = 0;
+    suspended.clear();
     publish(null);
     return;
   }
   if (!playingSince) playingSince = now;
   if (!s.tutorial.active) {
-    // ---- antrean: tambah yang baru terpicu, buang yang sudah dipakai pemain
-    const seen = s.progress.seenFeatureGuides;
-    const active = s.activeFeatureGuide;
-    const used: GuideId[] = [];
-    let queue = s.featureGuideQueue;
-    let changed = false;
-    for (const id of GUIDE_ORDER) {
-      if (seen[id] || active?.id === id) continue;
-      const def = DEFS[id];
-      if (def.used?.(s)) {
-        used.push(id);
-        continue;
-      }
-      if (!queue.includes(id) && def.trigger(s)) {
-        queue = [...queue, id];
-        changed = true;
-      }
-    }
-    if (used.length > 0) {
-      queue = queue.filter((x) => !used.includes(x));
-      markSeen(used);
-      changed = true;
-    }
-    if (changed) set({ featureGuideQueue: GUIDE_ORDER.filter((id) => queue.includes(id)) });
-    // ---- aktivasi satu per satu, dengan jeda nyaman
-    const cur = get();
-    if (!cur.activeFeatureGuide && cur.featureGuideQueue.length > 0) {
-      // tunggu juga toast yang sedang tampil (HUD hanya 1 toast) agar surat/sorotan tidak menimpa pengumuman lain
-      const calm = !globallyHidden(cur) && cur.toasts.length === 0;
-      if (!calm) clearSince = 0;
-      else if (!clearSince) clearSince = now;
-      if (calm && now - clearSince >= CLEAR_GAP_MS && now - lastEndAt >= GAP_MS && now - playingSince >= LOAD_GAP_MS) {
-        const dropped: GuideId[] = [];
-        let pickId: GuideId | null = null;
-        for (const id of cur.featureGuideQueue) {
-          const def = DEFS[id];
-          if (def.transient && !def.trigger(cur)) {
-            dropped.push(id);
-            continue;
-          }
-          if (startable(id, cur)) {
-            pickId = id;
-            break;
-          }
-        }
-        if (dropped.length) set({ featureGuideQueue: get().featureGuideQueue.filter((x) => !dropped.includes(x)) });
-        if (pickId) activate(pickId, false);
-      }
-    }
-  }
+    refreshQueue(s);
+    processQueue(now);
+  } else clearSince = 0;
+  evaluate();
+};
+
+/** v1.12 — peristiwa langsung dari store (Panen Emas, VIP tiba, pagar diperluas, adopsi, kandang, pupuk) */
+const onEvent = (raw: string) => {
+  const s = get();
+  if (s.screen !== 'PLAYING' || s.tutorial.active) return;
+  const id = raw as GuideId;
+  if (!DEFS[id] || s.progress.seenFeatureGuides[id]) return;
+  refreshQueue(s);
+  processQueue(Date.now());
   evaluate();
 };
 
 /** Mulai sutradara panduan (sekali, dari App). Mengembalikan fungsi pembersih. */
 export const startFeatureGuideDirector = (): (() => void) => {
-  const iv = window.setInterval(tick, 500);
+  const iv = window.setInterval(tick, TICK_MS);
+  const offEvent = onGuideEvent(onEvent);
+  let kick = 0;
   const unsub = useGameStore.subscribe((s, prev) => {
     if (s.screen !== prev.screen && s.screen === 'PLAYING') {
       playingSince = Date.now();
       lastEndAt = 0;
+      suspended.clear();
+    }
+    // penghalang keras baru saja selesai (motor tiba, tidur/rekap, naik level, tutorial utama…) →
+    // proses antrean tepat CLEAR_GAP_MS kemudian (±300–350 ms), tidak menunggu tick berikutnya
+    if (hardHidden(prev) && !hardHidden(s)) {
+      clearSince = Date.now();
+      window.clearTimeout(kick);
+      kick = window.setTimeout(() => {
+        const cur = get();
+        if (cur.screen === 'PLAYING' && !cur.tutorial.active) {
+          refreshQueue(cur);
+          processQueue(Date.now());
+        }
+      }, CLEAR_GAP_MS + 5);
+    }
+    // modal ditutup → coba langsung (modal bukan penghalang keras, tak perlu jeda)
+    if (s.modals !== prev.modals && !Object.values(s.modals).some(Boolean) && Object.values(prev.modals).some(Boolean)) {
+      queueMicrotask(() => {
+        const cur = get();
+        if (cur.screen === 'PLAYING' && !cur.tutorial.active) processQueue(Date.now());
+      });
     }
     evaluate();
   });
   return () => {
     window.clearInterval(iv);
+    window.clearTimeout(kick);
+    offEvent();
     unsub();
   };
 };
@@ -1189,7 +1338,7 @@ export const startGuideReplay = (id: GuideId) => {
     // panduan yang sedang berjalan dikembalikan ke antrean (belum ditandai selesai)
     set({
       activeFeatureGuide: null,
-      featureGuideQueue: cur.replay || get().progress.seenFeatureGuides[cur.id] ? get().featureGuideQueue : GUIDE_ORDER.filter((x) => x === cur.id || get().featureGuideQueue.includes(x)),
+      featureGuideQueue: cur.replay || get().progress.seenFeatureGuides[cur.id] ? get().featureGuideQueue : sortQueue([...get().featureGuideQueue, cur.id]),
     });
   }
   const alt = DEFS[id].replayAlt?.(get()) ?? null;

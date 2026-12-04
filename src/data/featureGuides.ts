@@ -114,7 +114,7 @@ export const GUIDES: Record<GuideId, GuideMeta> = {
       body:
         `Level ${PET_UNLOCK_LEVEL}! Distrik Pertanian kini terbuka untukmu (naik motor → Distrik Pertanian Pak Tani).\n` +
         'Di Balai Tani ada Kucing Oren dan Anjing Shiba Tropis yang menunggu rumah baru. Mereka akan mengikutimu di kebun — ' +
-        'elus sekali sehari untuk +10 EXP dan langkah +10% selama 2 menit!\n' +
+        'elus sekali sehari untuk +5 EXP dan langkah +10% selama 2 menit!\n' +
         'Di Balai juga ada Toko Pupuk. Mau kuantar?' +
         sign,
     },

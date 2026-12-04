@@ -6,6 +6,11 @@ import {
   DAY_START,
   DECOR_ITEMS,
   EXP_REWARD,
+  EXP_CURVE_VERSION,
+  LEGACY_LEVEL_EXP,
+  harvestExp,
+  plantExp,
+  recapBonusExp,
   FARM_ARRIVE_PATH,
   FARM_DEPART_PATH,
   FARM_DISMOUNT,
@@ -89,6 +94,7 @@ import { useOnlineStore } from './useOnlineStore';
 import { deriveSeenGuides, type GuideId } from '../data/featureGuides';
 import {
   QUEST_BONUS,
+  questExp,
   claimableCount,
   generateDailyQuests,
   makeDailyMail,
@@ -121,6 +127,7 @@ import {
   teleportPlayer,
 } from '../systems/runtime';
 import { SoundEngine } from '../systems/SoundEngine';
+import { emitGuideEvent } from '../systems/guideEvents';
 import { beginTravel, travelRuntime } from '../systems/Travel';
 import { projectToScreen } from '../systems/ScreenProject';
 import { npcPose, type NpcPose } from '../systems/NpcPaths';
@@ -720,6 +727,40 @@ const sendInviteIfEligible = (get: () => GameStore, set: SetFn, toastDelayMs = 0
   else show();
 };
 
+/** level menurut kurva EXP lama (v1.0–v1.11) */
+const legacyLevelForExp = (exp: number): number => {
+  let lv = 1;
+  for (let i = 2; i <= MAX_LEVEL; i++) if (exp >= LEGACY_LEVEL_EXP[i]) lv = i;
+  return lv;
+};
+
+/**
+ * v1.12 — migrasi save ke kurva EXP baru:
+ *  • level TIDAK pernah diturunkan; naik level lama yang tertunda (EXP lama sudah cukup) tetap dihormati
+ *    lewat applyPendingLevelUps (lengkap dengan hadiah koin).
+ *  • posisi di dalam level dipertahankan proporsional → bar EXP tetap sama persentasenya, dan EXP selalu berada
+ *    di rentang valid LEVEL_EXP[level] ≤ exp < LEVEL_EXP[level + 1].
+ *  • hadiah EXP tugas harian yang belum diklaim disesuaikan ke nilai baru.
+ */
+export const migrateExpCurve = (p: PlayerProgress): PlayerProgress => {
+  if (p.expVersion >= EXP_CURVE_VERSION) return p;
+  const lv = Math.min(MAX_LEVEL, Math.max(1, p.level, legacyLevelForExp(p.exp)));
+  let exp: number;
+  if (lv >= MAX_LEVEL) exp = LEVEL_EXP[MAX_LEVEL] + Math.max(0, p.exp - LEGACY_LEVEL_EXP[MAX_LEVEL]);
+  else {
+    const a = LEGACY_LEVEL_EXP[lv];
+    const b = LEGACY_LEVEL_EXP[lv + 1];
+    const frac = Math.min(0.999, Math.max(0, (p.exp - a) / (b - a)));
+    const na = LEVEL_EXP[lv];
+    const nb = LEVEL_EXP[lv + 1];
+    exp = Math.min(nb - 1, Math.round(na + frac * (nb - na)));
+  }
+  const quests = p.quests
+    ? { ...p.quests, list: p.quests.list.map((q) => (q.claimed ? q : { ...q, rewardExp: questExp(p.level, q.kind) })) }
+    : p.quests;
+  return { ...p, exp, quests, expVersion: EXP_CURVE_VERSION };
+};
+
 /**
  * Naik level yang "tertunda": save lama tertahan di batas Lv. 5 (v1.7) padahal EXP-nya sudah cukup
  * untuk Lv. 6–8 → naikkan sekarang lengkap dengan hadiah koin & modal Naik Level.
@@ -842,7 +883,7 @@ const tapPose: NpcPose = { x: 0, z: 0, dirX: 0, dirZ: 1, moving: false, jump: 0,
 const AUTO_SYNC_GAP_MS = 20000; // throttle auto-sync (hemat kuota Supabase)
 const MANUAL_SYNC_GAP_MS = 6000; // > rem 5 dtk di server (upsert_farm)
 const ONLINE_WATER_COINS = 20;
-const ONLINE_WATER_EXP = 10;
+const ONLINE_WATER_EXP = 5;
 let lastSyncAttempt = 0;
 let autoSyncTimer: number | null = null;
 let syncInFlight = false;
@@ -1087,6 +1128,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     if (progress.weather.day !== day) progress = { ...progress, weather: planDayWeather(day, progress.weather) };
     // v1.11: save lama → fitur yang sudah jelas dipakai ditandai selesai; sisanya dipandu satu per satu
     if (progress.guideVersion < 1) progress = { ...progress, seenFeatureGuides: { ...deriveSeenGuides(progress, save.farm), ...progress.seenFeatureGuides }, guideVersion: 1 };
+    // v1.12: kurva EXP baru → posisi EXP di dalam level dipetakan proporsional (level TIDAK pernah turun)
+    progress = migrateExpCurve(progress);
     set({
       farm: save.farm,
       progress,
@@ -1393,7 +1436,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     emitParticles('dirt', wx, 0.2, wz, 12, 0.35);
     emitParticles('leaf', wx, 0.3, wz, 5, 0.25);
     SoundEngine.play('plant');
-    get().gainExp(EXP_REWARD.plant, wx, wz);
+    get().gainExp(plantExp(cropId), wx, wz);
     get().tutorialEvent('planted');
   },
 
@@ -1467,7 +1510,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     SoundEngine.play(golden ? 'golden' : 'harvest');
     get().addFloatingText(golden ? `+${amount} ${CROPS[cropId].name} Emas ✨` : `+${amount} ${CROPS[cropId].name}!`, wx, wz, golden ? '#D97706' : CROPS[cropId].color, 1.7);
     if (golden) get().pushToast(`✨ Panen Emas! ${amount} ${CROPS[cropId].name} Emas laku 2,5× lipat di kios.`, 'success');
-    get().gainExp(EXP_REWARD.harvest, wx, wz);
+    get().gainExp(harvestExp(cropId, golden), wx, wz);
+    // v1.12: momen Panen Emas langsung diumumkan ke Panduan Fitur (event-driven, bukan menunggu hari berganti)
+    if (golden) emitGuideEvent('highlight_first_golden_crop');
   },
 
   fetchWater: () => {
@@ -1581,7 +1626,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         harvested: t.harvested,
         customers: t.customers,
         sales,
-        bonusExp: 25 + Math.floor(t.coins / 20),
+        bonusExp: recapBonusExp(t.coins),
         // v1.8: Rumah Tier 2/3 → bonus EXP tiap bangun tidur (bukan saat begadang)
         houseExp: reason === 'sleep' ? HOUSE_TIERS[st.farm.houseTier].wakeExp : 0,
         levelBefore: st.progress.level,
@@ -1667,6 +1712,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       progress: { ...s.progress, coins: s.progress.coins - cur.upgradeCost },
     });
     SoundEngine.play('upgrade');
+    emitGuideEvent('highlight_bulk_clear');
     cameraRuntime.shake = 0.35;
     cameraRuntime.targetZoom = Math.max(26, cameraRuntime.targetZoom * 0.82);
     emitParticles('sparkle', 17.5, 1.4, 32.5, 24, 0.8);
@@ -1710,8 +1756,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     SoundEngine.play(sale.vip ? 'fanfare' : 'coin');
     const tag = sale.vip ? ' · VIP ⭐' : sale.goldenUsed > 0 ? ' · Emas ✨' : trending ? ' · Tren!' : '';
     get().addFloatingText(`+${earn} Koin${tag}${sale.market ? ' 🎪' : ''}`, slot.x, slot.z, '#E0A100', 2.3);
-    get().gainExp((trending ? EXP_REWARD.serveTrend : EXP_REWARD.serve) + (sale.vip ? VIP_BONUS_EXP : 0), slot.x, slot.z);
-    if (sale.vip) get().pushToast(`⭐ Pelanggan VIP puas! +${earn} Koin & +${EXP_REWARD.serve + VIP_BONUS_EXP} EXP.`, 'success');
+    const serveExp = (trending ? EXP_REWARD.serveTrend : EXP_REWARD.serve) + (sale.vip ? VIP_BONUS_EXP : 0);
+    get().gainExp(serveExp, slot.x, slot.z);
+    if (sale.vip) get().pushToast(`⭐ Pelanggan VIP puas! +${earn} Koin & +${serveExp} EXP.`, 'success');
     get().tutorialEvent('sold');
   },
 
@@ -1789,6 +1836,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       }
       if (cur.phase === 'WALKING_TO_SLOT' && now - cur.phaseStartedAt >= arriveDurationMs(cur)) {
         cur = kioskOpen ? { ...cur, phase: 'WAITING', phaseStartedAt: now } : { ...cur, phase: 'LEAVING', phaseStartedAt: now };
+        // v1.12: pelanggan VIP tiba di antrean kios → sorotan VIP saat itu juga
+        if (cur.phase === 'WAITING' && cur.vip) emitGuideEvent('highlight_vip_customer');
       }
       if (cur.phase === 'WAITING') {
         const waited = now - cur.phaseStartedAt;
@@ -2207,7 +2256,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const now = Date.now();
     const next = replaceObject(vf, cell, (o) => (o.crop ? { ...o, crop: { ...o.crop, isWatered: true, wateredAt: now } } : o));
     const helps = s.visitHelps + 1;
-    // kebun online: hadiah +20 Koin & +10 EXP diberikan lewat helpWaterOnline (1× per hari, tercatat di server)
+    // kebun online: hadiah +20 Koin & +5 EXP diberikan lewat helpWaterOnline (1× per hari, tercatat di server)
     const reward = s.visitOnline ? 0 : helps <= 5 ? 3 : 0;
     set({ visitFarm: next, visitHelps: helps, progress: { ...s.progress, coins: s.progress.coins + reward } });
     if (s.visitOnline) {
@@ -2470,7 +2519,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         get().pushToast(`Kamu sudah membantu menyiram ${vf.farmName} hari ini.`, 'info');
         return;
       }
-      // hadiah ucapan terima kasih: +20 Koin & +10 EXP
+      // hadiah ucapan terima kasih: +20 Koin & +5 EXP
       const c2 = get();
       set({ progress: { ...c2.progress, coins: c2.progress.coins + ONLINE_WATER_COINS, stats: { ...c2.progress.stats, coinsEarned: c2.progress.stats.coinsEarned + ONLINE_WATER_COINS } } });
       emitParticles('heart', playerRuntime.pos.x, 1.6, playerRuntime.pos.z, 8, 0.4);
@@ -2915,7 +2964,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const px = playerRuntime.pos.x;
     const pz = playerRuntime.pos.z;
     get().addFloatingText(`-${opt.price.toLocaleString('id-ID')} Koin · ${cells.length} rintangan bersih!`, px, pz, '#B5651D', 1.9);
-    get().gainExp(Math.max(EXP_REWARD.clear, Math.round(EXP_REWARD.clear * cells.length * (1 - opt.discount))), px, pz);
+    // v1.12: 2 EXP per rintangan (diskon borongan hanya untuk koin)
+    get().gainExp(EXP_REWARD.clear * cells.length, px, pz);
     get().pushToast(
       `Lahan bersih! ${describeCounts(opt.counts)} disingkirkan${opt.base > opt.price ? ` — hemat ${(opt.base - opt.price).toLocaleString('id-ID')} Koin` : ''}.`,
       'success',
@@ -3097,7 +3147,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       SoundEngine.play(golden ? 'golden' : 'harvest_soft');
       get().addFloatingText(golden ? `Rina: +${amount} Emas ✨` : `Rina: +${amount} ${CROPS[cropId].name}`, wx, wz, golden ? '#D97706' : CROPS[cropId].color, 1.7);
     }
-    get().gainExp(EXP_REWARD.harvest);
+    get().gainExp(harvestExp(cropId, golden));
+    if (golden) emitGuideEvent('highlight_first_golden_crop');
     return true;
   },
 
@@ -3178,6 +3229,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     }
     set({ progress: { ...s.progress, coins: s.progress.coins - cost, fertilizer: { ...s.progress.fertilizer, [kind]: s.progress.fertilizer[kind] + qty } } });
     SoundEngine.play('shop');
+    emitGuideEvent('guide_fertilizer_followup');
     s.pushToast(`Membeli ${qty}× ${def.name}. Taburkan lewat tombol Pupuk di samping tombol Benih.`, 'success');
   },
 
@@ -3264,6 +3316,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     set({ progress: { ...s.progress, coins: s.progress.coins - def.cost, pet: { kind, name: clean, lastPetDay: 0 } } });
     petRuntime.placed = false;
     SoundEngine.play('pet');
+    emitGuideEvent('guide_pet_followup');
     emitParticles('heart', playerRuntime.pos.x, 1.6, playerRuntime.pos.z, 14, 0.5);
     s.pushToast(`${clean} si ${def.label} kini sahabatmu! Ia menunggumu di kebun.`, 'success');
     void get().saveNow(true);
@@ -3321,6 +3374,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       progress: { ...s.progress, coins: s.progress.coins - COOP_COST + refund, coop: { eggs: 0, lastEggDay: s.progress.dayCount } },
     });
     SoundEngine.play('upgrade');
+    emitGuideEvent('guide_chicken_coop_followup');
     emitParticles('sparkle', (COOP_RECT.minX + COOP_RECT.maxX + 1) / 2, 1.4, (COOP_RECT.minZ + COOP_RECT.maxZ + 1) / 2, 26, 1.0);
     s.pushToast(
       `Kandang Ayam berdiri di samping kanan rumah! Ayam bertelur 2–4 butir tiap pagi.${refund > 0 ? ` Dekorasi di area itu dipindah (+${refund} Koin).` : ''}`,

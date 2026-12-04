@@ -284,7 +284,7 @@ const VisitControls = () => {
             void helpWaterOnline();
           }}
           aria-label={watered ? 'Sudah membantu menyiram hari ini' : 'Bantu Siram kebun teman'}
-          title={watered ? 'Sudah membantu menyiram hari ini' : 'Bantu Siram 💧 (+20 Koin & +10 EXP, 1× per hari)'}
+          title={watered ? 'Sudah membantu menyiram hari ini' : 'Bantu Siram 💧 (+20 Koin & +5 EXP, 1× per hari)'}
           data-help-water-online
         >
           <Droplets size={19} strokeWidth={2.6} />
@@ -370,8 +370,8 @@ const LevelPopover = () => {
             </span>
             {!maxed && (
               <p className="hud-pop__line">
-                Butuh <b>{need.toLocaleString('id-ID')} EXP</b> lagi. Dapatkan EXP: tanam +{EXP_REWARD.plant}, siram +{EXP_REWARD.water}, panen +{EXP_REWARD.harvest}, layani +
-                {EXP_REWARD.serve}.
+                Butuh <b>{need.toLocaleString('id-ID')} EXP</b> lagi. Dapatkan EXP: tanam +1–2, siram +{EXP_REWARD.water}, panen +2–4 (Emas +{EXP_REWARD.golden}), layani +
+                {EXP_REWARD.serve}–{EXP_REWARD.serveTrend} (VIP +10–12), tugas harian & elus hewan.
               </p>
             )}
             {!maxed && (

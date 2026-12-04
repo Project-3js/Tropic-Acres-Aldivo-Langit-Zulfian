@@ -193,7 +193,18 @@ const GuideLayer = ({ view }: { view: GuideView }) => {
             const r = rectOf(findTarget([extra]));
             if (r) obstacles.push({ r, w: 8 });
           }
-          if (!view.inModal) {
+          if (view.inModal) {
+            // di dalam modal: hindari menutupi tombol/tab lain (pemain tetap bisa memakai modal tanpa menutup kartu)
+            const modal = el?.closest('.modal-card') ?? document.querySelector('.modal-card');
+            if (modal) {
+              const ctrls = modal.querySelectorAll('button, [role="tab"], input, select');
+              const lim = Math.min(ctrls.length, 48);
+              for (let i = 0; i < lim; i++) {
+                const r = rectOf(ctrls[i]);
+                if (r) obstacles.push({ r, w: 2 });
+              }
+            }
+          } else {
             // panah 3D / karakter di tengah layar, tombol aksi & joystick tetap bebas
             if (view.world) obstacles.push({ r: { x: vw / 2 - 90, y: vh / 2 - 120, w: 180, h: 200 }, w: 3 });
             const act = rectOf(document.querySelector('.action-cluster'));
@@ -206,6 +217,10 @@ const GuideLayer = ({ view }: { view: GuideView }) => {
           slots.push({ x: leftX, y: topY, slot: 'top' });
           slots.push({ x: vw - cw - EDGE, y: topY, slot: 'top' });
           slots.push({ x: (vw - cw) / 2, y: vh - ch - EDGE, slot: 'bottom' });
+          if (view.inModal) {
+            slots.push({ x: EDGE, y: vh - ch - EDGE, slot: 'bottom' });
+            slots.push({ x: vw - cw - EDGE, y: vh - ch - EDGE, slot: 'bottom' });
+          }
           slots.push({ x: leftX, y: (vh - ch) / 2, slot: 'mid' });
           slots.push({ x: vw - cw - EDGE, y: (vh - ch) / 2, slot: 'mid' });
           slots.push({ x: (vw - cw) / 2, y: topY, slot: 'top' });

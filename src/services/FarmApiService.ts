@@ -469,6 +469,8 @@ const sanitizeWave2 = (r: Record<string, unknown>, harvest: CropCounter, coins: 
       ? (Object.fromEntries(Object.entries(r.seenFeatureGuides).filter(([k, v]) => isGuideId(k) && v === true)) as Record<string, boolean>)
       : {},
     guideVersion: Math.max(0, Math.floor(num(r.guideVersion, 0))),
+    // v1.12 — save lama tanpa expVersion memakai kurva EXP lama → dipetakan ulang saat dimuat (level tak pernah turun)
+    expVersion: Math.max(1, Math.floor(num(r.expVersion, 1))),
   };
 };
 
