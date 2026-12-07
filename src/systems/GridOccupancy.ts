@@ -167,19 +167,10 @@ export class GridOccupancy {
       for (let x = COOP_RECT.minX; x <= COOP_RECT.maxX; x++)
         for (let z = COOP_RECT.minZ; z <= COOP_RECT.maxZ; z++) set(x, z, CELL_BLOCKED);
 
-    // Lentera gerbang & papan perluas lahan
+    // Lentera gerbang & papan penunjuk "Perluas Lahan" (v1.15: tanpa zona pemicu — perluasan di Mode Dekor)
     FIXED_LANTERN_CELLS.forEach(([x, z]) => set(x, z, CELL_BLOCKED));
     const [sx, sz] = EXPAND_SIGN_CELL;
     set(sx, sz, CELL_BLOCKED);
-    const signTriggers: Array<[number, number]> = [
-      [sx - 1, sz],
-      [sx, sz - 1],
-      [sx + 1, sz - 1],
-      [sx - 1, sz - 1],
-    ];
-    signTriggers.forEach(([x, z]) => {
-      if (inMap(x, z) && d[cellIndex(x, z)] === CELL_WALKABLE) set(x, z, CELL_EXPAND);
-    });
 
     // Motor terparkir & papan riset pasar
     FARM_MOTOR_CELLS.forEach(([x, z]) => set(x, z, CELL_BLOCKED));

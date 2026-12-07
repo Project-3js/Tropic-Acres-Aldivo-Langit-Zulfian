@@ -7,6 +7,7 @@ import { PET_BUFF_SPEED } from '../data/pets';
 import { useGameStore } from '../store/useGameStore';
 import { gridOccupancy } from '../systems/GridOccupancy';
 import { cameraRuntime, holdRuntime, inputRuntime, playerRuntime, type ActionAnim } from '../systems/runtime';
+import { SoundEngine } from '../systems/SoundEngine';
 import { travelPose, travelRuntime, type TravelPose } from '../systems/Travel';
 import { NO_RAYCAST, PLAYER_PALETTE, getFarmerGeometry, getFarmerUpperGeometry, getPakTaniMergedGeometry, vertexMaterial, type FarmerPalette } from './AssetRegistry';
 
@@ -377,7 +378,10 @@ export const PlayerCharacter = () => {
       }
     }
     rt.speed = moved / Math.max(dt, 1e-4);
+    const wasInside = rt.insideHouse;
     rt.insideHouse = (st.screen !== 'PLAYING' || st.location === 'farm') && insideHouse(rt.pos.x, rt.pos.z);
+    // v1.15: masuk/keluar rumah cukup berjalan lewat pintu → bunyi pintu saat melintas (tanpa setState)
+    if (wasInside !== rt.insideHouse && st.screen === 'PLAYING' && !st.sleeping && !travelRuntime.active) SoundEngine.play('door');
 
     const t = state.clock.elapsedTime;
     const moving = rt.speed > 0.3;

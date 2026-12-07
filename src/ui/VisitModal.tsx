@@ -269,7 +269,7 @@ const NpcTab = () => {
       {community.length === 0 ? (
         <p className="py-6 text-center font-extrabold text-[#8a5a33]">Memuat kebun contoh…</p>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="npc-grid grid gap-2 sm:grid-cols-3">
           {community.map(({ summary, farm }) => {
             const liked = likedIds.includes(summary.farmId);
             return (
@@ -279,12 +279,12 @@ const NpcTab = () => {
                   style={{ background: `repeating-linear-gradient(90deg, ${summary.canopyColorHex} 0 14px, ${canopySecondary(summary.canopyColorHex)} 14px 28px)` }}
                 />
                 <div className="farm-card__body">
-                  <h3 className="font-display text-lg leading-tight text-wood">{summary.farmName}</h3>
-                  <p className="text-xs font-extrabold text-[#8a5a33]">
+                  <h3 className="farm-card__title font-display text-lg leading-tight text-wood">{summary.farmName}</h3>
+                  <p className="farm-card__meta text-xs font-extrabold text-[#8a5a33]">
                     {summary.ownerName} · Lv {summary.level} ({FENCE_LEVELS[summary.level].sizeLabel})
                   </p>
-                  <p className="mt-1 text-[13px] font-bold leading-snug text-[#5c3a1c]">{summary.description}</p>
-                  <div className="mt-1.5 flex items-center gap-1">
+                  <p className="farm-card__desc mt-1 text-[13px] font-bold leading-snug text-[#5c3a1c]">{summary.description}</p>
+                  <div className="farm-card__row mt-1.5 flex items-center gap-1">
                     {summary.highlights.map((c) => (
                       <CropIcon key={c} crop={c} size={22} />
                     ))}
@@ -292,7 +292,7 @@ const NpcTab = () => {
                       <Heart size={15} fill={liked ? 'currentColor' : 'none'} strokeWidth={2.6} /> {summary.likes}
                     </span>
                   </div>
-                  <WoodButton variant="green" className="mt-2 w-full" onClick={() => startVisit(farm)}>
+                  <WoodButton variant="green" className="farm-card__go mt-2 w-full" onClick={() => startVisit(farm)}>
                     Kunjungi
                   </WoodButton>
                 </div>
@@ -302,7 +302,7 @@ const NpcTab = () => {
         </div>
       )}
 
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <div className="visit-boxes mt-3 grid gap-3 sm:grid-cols-2">
         <section className="visit-box">
           <h3 className="visit-box__title">
             <Users size={16} /> Kode offline teman
@@ -381,11 +381,20 @@ export const VisitModal = () => {
   );
 
   return (
-    <ModalShell open={open} onClose={() => close('visit')} title="Kunjungi Kebun" width="max-w-3xl" z={75}>
-      <div className="modal-tabs" role="tablist" aria-label="Pilihan kunjungan">
-        {tabBtn('online', '🌐 Kebun Pemain Online')}
-        {tabBtn('npc', '🏡 Kebun Contoh (NPC)')}
-      </div>
+    <ModalShell
+      open={open}
+      onClose={() => close('visit')}
+      title="Kunjungi Kebun"
+      width="max-w-3xl"
+      z={75}
+      cardClass="visit-modal"
+      tabs={
+        <div className="modal-tabs" role="tablist" aria-label="Pilihan kunjungan">
+          {tabBtn('online', '🌐 Kebun Pemain Online')}
+          {tabBtn('npc', '🏡 Kebun Contoh (NPC)')}
+        </div>
+      }
+    >
       {tab === 'online' ? <OnlineTab now={now} /> : <NpcTab />}
     </ModalShell>
   );

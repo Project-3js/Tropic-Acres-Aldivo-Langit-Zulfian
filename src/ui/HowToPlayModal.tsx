@@ -42,9 +42,19 @@ const TIPS: Array<{ icon: ReactNode; title: string; text: string; tint: string }
   { icon: <Sprout size={22} />, title: 'Tanam & Panen', text: 'Geser bolak-balik untuk menanam. Sekali panen dapat 1–4 hasil sesuai jenisnya.', tint: '#F2F9E4' },
   { icon: <Droplets size={22} />, title: 'Siram (tahan)', text: 'Ambil air di Sumur, lalu tahan tombol Siram. Tanaman tersiram tumbuh 3× lebih cepat.', tint: '#E3F6FC' },
   { icon: <BedDouble size={22} />, title: 'Tidur = Hari Baru', text: 'Tidur menutup hari: rekap penghasilan & bonus EXP, lalu lanjut ke pukul 06:00 esok hari.', tint: '#ECEBFB' },
-  { icon: <Store size={22} />, title: 'Kios 06–19', text: 'Buka kios setelah panen. Jam berjalan 24 jam; kios tutup otomatis pukul 19:00.', tint: '#FFF1DA' },
+  {
+    icon: <Store size={22} />,
+    title: 'Kios 06–19',
+    text: 'Ketuk BUKA/TUTUP di jam Top Bar untuk membuka atau menutup kios. Kios tutup otomatis pukul 19:00 — tutup lebih awal lalu tidur untuk menyudahi hari lebih cepat.',
+    tint: '#FFF1DA',
+  },
   { icon: <Wrench size={22} />, title: 'Level & Upgrade', text: 'Naik level membuka benih baru. Di Bengkel: upgrade karakter & Upgrade Bangunan (Rumah/Kios Tier 2 di Lv. 4, Tier 3 di Lv. 7).', tint: '#F6EBDD' },
-  { icon: <Axe size={22} />, title: 'Perluas lahan', text: 'Papan dekat gerbang memperluas pagar. Hutan baru dibersihkan manual.', tint: '#F6EBDD' },
+  {
+    icon: <Axe size={22} />,
+    title: 'Perluas lahan',
+    text: 'Mode Dekor → tab Kebun & Air → kartu Perluas Lahan untuk melebarkan pagar. Pohon & batu di area baru dibersihkan manual.',
+    tint: '#F6EBDD',
+  },
   { icon: <Paintbrush size={22} />, title: 'Mode Dekor', text: 'Pasang sprinkler, lentera, jalan setapak, dan ganti warna tenda kios.', tint: '#FDEAF0' },
   { icon: <Heart size={22} />, title: 'Kunjungi', text: 'Mampir ke kebun tetangga, bantu siram, dan beri Like.', tint: '#FDE4E4' },
   { icon: <Sparkles size={22} />, title: 'Panen Emas ✨', text: 'Tanaman matang berpeluang 10% jadi emas (45% dengan Pupuk Emas). Hasil emas laku 2,5× lipat.', tint: '#FFF4CF' },
@@ -56,7 +66,11 @@ const TIPS: Array<{ icon: ReactNode; title: string; text: string; tint: string }
 /** Glosarium visual: setiap elemen HUD + 1 kalimat fungsi */
 const GLOSSARY: Array<{ icon: ReactNode; name: string; text: string }> = [
   { icon: <span className="glossary__lv">Lv.</span>, name: 'Nama Kebun & Level', text: 'Bar ungu = EXP. Ketuk untuk melihat EXP yang dibutuhkan, benih level berikutnya & stat upgrade.' },
-  { icon: <Clock size={18} />, name: 'Jam & Kios', text: 'Jam 24 jam. Chip BUKA/TUTUP = status kios (buka 06:00–18:59), ketuk chip untuk buka/tutup.' },
+  {
+    icon: <Clock size={18} />,
+    name: 'Jam & Kios',
+    text: 'Jam 24 jam. Tombol hijau BUKA / merah TUTUP = status kios (06:00–18:59) — ketuk untuk membuka/menutup. Tidur bisa kapan saja, juga siang hari.',
+  },
   { icon: <CloudRain size={18} />, name: 'Cuaca', text: 'Ikon di jam. Hujan menyiram seluruh kebun otomatis; hujan deras membuat warga tetap di rumah.' },
   { icon: <CoinIcon size={18} />, name: 'Koin', text: 'Untuk benih, upgrade karakter, perluas lahan, bersihkan lahan & rekrut pekerja.' },
   { icon: <Droplets size={18} />, name: 'Air', text: 'Isi ember di Sumur. Tiap siraman memakai 1 air.' },

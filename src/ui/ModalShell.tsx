@@ -64,6 +64,9 @@ export const ModalShell = ({
   z = 60,
   closeTarget,
   footer,
+  tabs,
+  titleExtra,
+  cardClass = '',
 }: {
   open: boolean;
   onClose?: () => void;
@@ -74,6 +77,12 @@ export const ModalShell = ({
   closeTarget?: string;
   /** tombol aksi utama — dipaku di bawah (tidak pernah ikut tergulir/terpotong) */
   footer?: ReactNode;
+  /** v1.13 — bar tab dipaku di bawah judul (shrink-0): hanya isi yang tergulir */
+  tabs?: ReactNode;
+  /** v1.13 — keterangan ringkas di baris judul (hanya tampil di HP landscape ≤ 520px) */
+  titleExtra?: ReactNode;
+  /** v1.13 — kelas tambahan kartu (tata letak ringkas per modal) */
+  cardClass?: string;
 }) => (
   <AnimatePresence>
     {open && (
@@ -91,20 +100,24 @@ export const ModalShell = ({
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          className={`panel-cream modal-card relative w-full ${width}`}
+          className={`panel-cream modal-card relative w-full ${width} ${cardClass}`}
           initial={{ scale: 0.88, y: 24 }}
           animate={{ scale: 1, y: 0 }}
           exit={{ scale: 0.92, y: 12 }}
           transition={{ type: 'spring', stiffness: 420, damping: 28 }}
         >
           <header className="modal-card__head">
-            <h2 className="modal-card__title font-display text-2xl leading-none text-wood">{title}</h2>
+            <h2 className="modal-card__title font-display text-2xl leading-none text-wood">
+              {title}
+              {titleExtra && <span className="modal-card__title-extra"> · {titleExtra}</span>}
+            </h2>
             {onClose && (
               <motion.button whileTap={{ scale: 0.88 }} className="icon-btn" onClick={onClose} aria-label="Tutup" type="button" data-tutorial-target={closeTarget}>
                 <X size={20} strokeWidth={3} />
               </motion.button>
             )}
           </header>
+          {tabs && <div className="modal-card__tabs">{tabs}</div>}
           <div className="modal-card__body">{children}</div>
           {footer && <footer className="modal-card__foot">{footer}</footer>}
         </motion.div>

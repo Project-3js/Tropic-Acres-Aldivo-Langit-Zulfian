@@ -3,7 +3,7 @@ import { useFrameTask } from '../systems/FrameBus';
 import { useRef } from 'react';
 import * as THREE from 'three';
 import { BED_WORLD, CROP_ORDER, DISTRICT_MOTOR, DISTRICT_PAKTANI, FARM_MOTOR, HOUSE_DOOR_WORLD, TOWN_MOTOR, TOWN_SHOPS, TOWN_SHOP_FRONT_Z, isKioskHours } from '../data/catalog';
-import { useGameStore, type GameStore } from '../store/useGameStore';
+import { tutorialFreeFarm, useGameStore, type GameStore } from '../store/useGameStore';
 import { cropProgress } from '../systems/CropMath';
 import { playerRuntime } from '../systems/runtime';
 import { guideRuntime, useGuideWorldActive } from '../systems/FeatureGuides';
@@ -28,11 +28,13 @@ export const computeTutorialTarget = (st: GameStore): TutorialTarget | null => {
   // Mini-tutorial Distrik Pak Tani: panah memantul di atas kepala Pak Tani
   if (st.location === 'district') {
     if (st.workerTut === 'talk') return { x: DISTRICT_PAKTANI.x, y: 2.75, z: DISTRICT_PAKTANI.z };
-    if (st.tutorial.active && st.tutorial.step !== 'FINISH_GUIDE') return { x: DISTRICT_MOTOR.x, y: 1.6, z: DISTRICT_MOTOR.z };
+    if (st.tutorial.active && st.tutorial.step !== 'FINISH_GUIDE' && !tutorialFreeFarm(st)) return { x: DISTRICT_MOTOR.x, y: 1.6, z: DISTRICT_MOTOR.z };
     return null;
   }
   const t = st.tutorial;
   if (!t.active || t.step === 'FINISH_GUIDE') return null;
+  // v1.14: fase "Lanjut Berkebun (sampai 19:00)" → panah 3D tutorial disembunyikan
+  if (tutorialFreeFarm(st)) return null;
   const now = Date.now();
   const inTown = st.location === 'town';
   const soils = inTown ? [] : st.farm.gridObjects.filter((o) => o.type === 'soil');
@@ -105,7 +107,9 @@ const followPet = (): void => {
 
 const useTutorialVisible = () => {
   const tut = useGameStore(
-    (s) => s.screen === 'PLAYING' && ((s.tutorial.active && s.tutorial.step !== 'FINISH_GUIDE') || (s.location === 'district' && s.workerTut === 'talk')),
+    (s) =>
+      s.screen === 'PLAYING' &&
+      ((s.tutorial.active && s.tutorial.step !== 'FINISH_GUIDE' && !tutorialFreeFarm(s)) || (s.location === 'district' && s.workerTut === 'talk')),
   );
   const guide = useGuideWorldActive();
   return tut || guide;

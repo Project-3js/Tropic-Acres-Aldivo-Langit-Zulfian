@@ -207,6 +207,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   'INTERACTIVE_PLANT',
   'INTERACTIVE_WATER',
   'HARVEST_AND_SELL',
+  'KIOSK_CHOICE',
   'SLEEP_NEXT_DAY',
   'FINISH_GUIDE',
 ];
@@ -478,7 +479,14 @@ const sanitizeTutorial = (raw: unknown): TutorialState => {
   const r = isObj(raw) ? raw : {};
   const rawStep = typeof r.step === 'string' ? r.step : 'MOVE';
   const step = TUTORIAL_STEPS.includes(rawStep as TutorialStep) ? (rawStep as TutorialStep) : (LEGACY_STEPS[rawStep] ?? 'MOVE');
-  return { active: Boolean(r.active), step: r.awaitingReward === true ? 'FINISH_GUIDE' : step, boughtInTown: Boolean(r.boughtInTown) };
+  return {
+    active: Boolean(r.active),
+    step: r.awaitingReward === true ? 'FINISH_GUIDE' : step,
+    boughtInTown: Boolean(r.boughtInTown),
+    // v1.14 — fase bebas berkebun sampai 19:00 (save lama: false)
+    freeFarm: r.freeFarm === true,
+    freeFarmPrompt: r.freeFarmPrompt === true,
+  };
 };
 
 /** Jam: field baru clockMinutes, atau konversi dari timeOfDay (0..1) milik save lama */

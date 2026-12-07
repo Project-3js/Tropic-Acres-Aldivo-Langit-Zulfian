@@ -259,7 +259,11 @@ const HarvestBook = () => {
               <span className="book-card__price">
                 <CoinIcon size={12} /> {price} / buah
               </span>
-              {gold && <span className="book-card__gold">✨ Pernah Panen Emas</span>}
+              {gold && (
+                <span className="book-card__gold" title="Pernah Panen Emas">
+                  ✨<span className="book-card__gold-text"> Pernah Panen Emas</span>
+                </span>
+              )}
             </li>
           );
         })}
@@ -433,12 +437,15 @@ export const QuestModal = () => {
       z={70}
       footer={footer}
       closeTarget="quests-close"
+      cardClass={`quest-card quest-card--${tab}`}
+      tabs={
+        <div className="modal-tabs" role="tablist" aria-label="Menu Papan Tugas">
+          {tabBtn('daily', <ClipboardList size={15} />, 'Quest Harian', dailyReady)}
+          {tabBtn('book', <BookOpen size={15} />, 'Buku Panen', 0)}
+          {tabBtn('ach', <Trophy size={15} />, 'Pencapaian', achReady)}
+        </div>
+      }
     >
-      <div className="modal-tabs" role="tablist" aria-label="Menu Papan Tugas">
-        {tabBtn('daily', <ClipboardList size={15} />, 'Quest Harian', dailyReady)}
-        {tabBtn('book', <BookOpen size={15} />, 'Buku Panen', 0)}
-        {tabBtn('ach', <Trophy size={15} />, 'Pencapaian', achReady)}
-      </div>
       {tab === 'book' ? (
         <HarvestBook />
       ) : tab === 'ach' ? (

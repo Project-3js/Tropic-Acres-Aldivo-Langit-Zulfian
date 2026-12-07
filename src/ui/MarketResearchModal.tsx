@@ -17,8 +17,8 @@ const TrendRow = ({ crop, today }: { crop: CropId; today: boolean }) => {
     <li className="trend-row">
       <CropIcon crop={crop} size={40} />
       <div className="min-w-0 flex-1">
-        <p className="font-display text-lg leading-none text-wood">{def.name}</p>
-        <p className="text-xs font-extrabold text-[#8a5a33]">
+        <p className="trend-row__name font-display text-lg leading-none text-wood">{def.name}</p>
+        <p className="trend-row__meta text-xs font-extrabold text-[#8a5a33]">
           {today ? `Siap jual: ${owned}` : `Benih: ${seeds}`} · panen {yieldLabel(crop)} buah · {def.growthSec} dtk
         </p>
       </div>
@@ -26,7 +26,7 @@ const TrendRow = ({ crop, today }: { crop: CropId; today: boolean }) => {
         <span className="trend-badge">
           <Flame size={13} /> {today ? 'Lagi Ramai!' : 'Ramai Besok'}
         </span>
-        <p className="text-sm font-black">
+        <p className="trend-row__price text-sm font-black">
           <s className="opacity-50">{def.sellPrice}</s> → <span className="text-[#2F7D2B]">{today ? Math.round(trendPrice(crop, trend) * mult) : boosted}</span>
           <span className="text-[11px] font-extrabold opacity-70">/buah</span>
         </p>
@@ -49,6 +49,7 @@ export const MarketResearchModal = () => {
       title="Riset Pasar 📊"
       width="max-w-2xl"
       z={80}
+      cardClass="research-modal"
       footer={
         <div className="flex justify-end">
           <WoodButton variant="primary" onClick={() => close('research')} dataTarget="research-close">
@@ -62,7 +63,7 @@ export const MarketResearchModal = () => {
           🏪 {KIOSK_TIERS[kioskTier].name}: semua harga jual di kiosmu <b>+{bonus}%</b> (sudah termasuk di harga bawah).
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="trend-grid grid gap-3 sm:grid-cols-2">
         <section className="trend-card trend-card--today">
           <h3 className="trend-card__title">
             <TrendingUp size={18} /> Tren Hari Ini (Hari ke-{day})

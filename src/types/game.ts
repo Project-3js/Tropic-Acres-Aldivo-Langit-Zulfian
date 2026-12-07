@@ -361,6 +361,8 @@ export type TutorialStep =
   | 'INTERACTIVE_PLANT'
   | 'INTERACTIVE_WATER'
   | 'HARVEST_AND_SELL'
+  // v1.14 — sorot tombol BUKA/TUTUP di jam: tutup kios sekarang ATAU lanjut berkebun bebas sampai 19:00
+  | 'KIOSK_CHOICE'
   | 'SLEEP_NEXT_DAY'
   | 'FINISH_GUIDE';
 
@@ -369,9 +371,28 @@ export interface TutorialState {
   step: TutorialStep;
   /** sudah membeli benih di Toko Benih kota pada langkah VISIT_TOWN_SHOP */
   boughtInTown: boolean;
+  /**
+   * v1.14 — "Lanjut Berkebun (sampai 19:00)": seluruh UI tutorial disembunyikan selama jam kios (06:00–19:00);
+   * pukul 19:00 tutorial muncul kembali di langkah Tidur.
+   */
+  freeFarm: boolean;
+  /** v1.14 — kios ditutup manual saat fase bebas → tawarkan tidur sekarang / tetap bebas sampai 19:00 */
+  freeFarmPrompt: boolean;
 }
 
-export type TutorialEvent = 'tour_next' | 'quests_opened' | 'moved' | 'research_opened' | 'arrived_town' | 'seed_bought' | 'returned_home' | 'planted' | 'watered' | 'sold' | 'slept';
+export type TutorialEvent =
+  | 'tour_next'
+  | 'quests_opened'
+  | 'moved'
+  | 'research_opened'
+  | 'arrived_town'
+  | 'seed_bought'
+  | 'returned_home'
+  | 'planted'
+  | 'watered'
+  | 'sold'
+  | 'kiosk_closed'
+  | 'slept';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type ControlMode = 'both' | 'joystick' | 'tap';
@@ -469,11 +490,10 @@ export type InteractionKind =
   | 'harvest'
   | 'growing'
   | 'fetch_water'
-  | 'enter_house'
-  | 'exit_house'
+  // v1.15: tombol "Masuk/Keluar Rumah" & "Perluas Lahan" di kebun dihapus (jalan langsung masuk rumah;
+  // Perluas Lahan pindah ke Mode Dekor → tab Kebun & Air)
   | 'sleep'
   | 'clear'
-  | 'expand'
   | 'serve'
   | 'help_water'
   | 'ride_motor'

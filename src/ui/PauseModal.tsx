@@ -21,13 +21,15 @@ export const PauseModal = () => {
       title="Jeda"
       width="max-w-md"
       z={70}
+      cardClass="pause-card"
+      titleExtra={`${farmName} · Hari ke-${day}`}
       footer={
         <WoodButton variant="primary" onClick={() => close('pause')} className="w-full">
           <Play size={20} /> Lanjutkan
         </WoodButton>
       }
     >
-      <p className="mb-2 text-sm font-extrabold text-[#8a5a33]">
+      <p className="pause-meta mb-2 text-sm font-extrabold text-[#8a5a33]">
         {farmName} · Hari ke-{day}
       </p>
       <div className="pause-grid grid gap-2">

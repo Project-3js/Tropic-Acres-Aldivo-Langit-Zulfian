@@ -195,7 +195,11 @@ const TrainTab = () => {
   return (
     <>
       <p className="hire-intro">
-        Pak Tani: “Latihan membuat pekerjamu berjalan & bekerja lebih cepat — sekali bayar, berlaku selamanya.” · Koinmu: <CoinIcon size={14} />{' '}
+        <span>
+          Pak Tani: <span className="only-wide">“Latihan membuat pekerjamu berjalan & bekerja lebih cepat — sekali bayar, berlaku selamanya.”</span>
+          <span className="only-compact">“Latihan = pekerja lebih cepat, sekali bayar.”</span> · Koinmu:
+        </span>{' '}
+        <CoinIcon size={14} />{' '}
         <b>{coins.toLocaleString('id-ID')}</b>
       </p>
       <ul className="train-list" data-guide-id="train-list">
@@ -268,7 +272,11 @@ const FertilizerTab = () => {
   return (
     <>
       <p className="hire-intro">
-        Pak Tani: “Pupuk organik racikan Balai! Taburkan lewat tombol <b>Pupuk</b> di samping tombol Benih, dekat tanaman yang sedang tumbuh.” · Koinmu: <CoinIcon size={14} />{' '}
+        <span>
+          Pak Tani: <span className="only-wide">“Pupuk organik racikan Balai! Taburkan lewat tombol <b>Pupuk</b> di samping tombol Benih, dekat tanaman yang sedang tumbuh.”</span>
+          <span className="only-compact">“Taburkan lewat tombol <b>Pupuk</b> (samping Benih) dekat tanaman yang tumbuh.”</span> · Koinmu:
+        </span>{' '}
+        <CoinIcon size={14} />{' '}
         <b>{coins.toLocaleString('id-ID')}</b>
       </p>
       <div className="balai-grid" data-guide-id="fert-cards">
@@ -374,8 +382,8 @@ const PetCoopTab = () => {
   const petLocked = level < PET_UNLOCK_LEVEL;
   const coopLocked = level < COOP_UNLOCK_LEVEL;
   return (
-    <>
-      <div data-guide-id="pet-adopt">
+    <div className="pet-coop">
+      <div className="pet-coop__col" data-guide-id="pet-adopt">
       <p className="balai-sub">
         <PawPrint size={15} /> Hewan Peliharaan
       </p>
@@ -476,7 +484,8 @@ const PetCoopTab = () => {
         </>
       )}
       </div>
-      <p className="balai-sub mt-2">
+      <div className="pet-coop__col">
+      <p className="balai-sub pet-coop__sub2 mt-2">
         <Egg size={15} /> Kandang Ayam
       </p>
       <div className={`balai-card ${coopBuilt ? 'balai-card--pet' : ''}`} data-coop-card data-guide-id="coop-card">
@@ -507,7 +516,8 @@ const PetCoopTab = () => {
           </button>
         )}
       </div>
-    </>
+      </div>
+    </div>
   );
 };
 
@@ -550,6 +560,50 @@ export const HireWorkerModal = () => {
       width="max-w-3xl"
       z={70}
       closeTarget="hireworker-close"
+      cardClass={`balai-modal balai-modal--${showTab} ${tut ? 'balai-modal--tut' : ''}`}
+      tabs={
+        tut ? undefined : (
+          <div className="modal-tabs" role="tablist" aria-label="Menu Balai Tani">
+            <button type="button" role="tab" aria-selected={showTab === 'hire'} className={`modal-tab ${showTab === 'hire' ? 'modal-tab--on' : ''}`} onClick={() => setTab('hire')} data-balai-tab="hire" data-guide-id="balai-tab-hire">
+              <HardHat size={15} /> <span className="modal-tab__label">Rekrut</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showTab === 'train'}
+              className={`modal-tab ${showTab === 'train' ? 'modal-tab--on' : ''}`}
+              onClick={() => setTab('train')}
+              data-tutorial-target="tab-train"
+              data-guide-id="balai-tab-train"
+              data-balai-tab="train"
+            >
+              <Dumbbell size={15} /> <span className="modal-tab__label">Latih</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showTab === 'fert'}
+              className={`modal-tab ${showTab === 'fert' ? 'modal-tab--on' : ''}`}
+              onClick={() => setTab('fert')}
+              data-guide-id="balai-tab-fert"
+              data-balai-tab="fert"
+            >
+              <Sparkles size={15} /> <span className="modal-tab__label">Toko Pupuk</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showTab === 'pets'}
+              className={`modal-tab ${showTab === 'pets' ? 'modal-tab--on' : ''}`}
+              onClick={() => setTab('pets')}
+              data-guide-id="balai-tab-pets"
+              data-balai-tab="pets"
+            >
+              <PawPrint size={15} /> <span className="modal-tab__label">Hewan & Kandang</span>
+            </button>
+          </div>
+        )
+      }
       footer={
         anyHired && !tut && (showTab === 'hire' || showTab === 'train') ? (
           <WoodButton
@@ -565,47 +619,6 @@ export const HireWorkerModal = () => {
         ) : undefined
       }
     >
-      {!tut && (
-        <div className="modal-tabs" role="tablist" aria-label="Menu Balai Tani">
-          <button type="button" role="tab" aria-selected={showTab === 'hire'} className={`modal-tab ${showTab === 'hire' ? 'modal-tab--on' : ''}`} onClick={() => setTab('hire')} data-balai-tab="hire" data-guide-id="balai-tab-hire">
-            <HardHat size={15} /> <span className="modal-tab__label">Rekrut</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={showTab === 'train'}
-            className={`modal-tab ${showTab === 'train' ? 'modal-tab--on' : ''}`}
-            onClick={() => setTab('train')}
-            data-tutorial-target="tab-train"
-            data-guide-id="balai-tab-train"
-            data-balai-tab="train"
-          >
-            <Dumbbell size={15} /> <span className="modal-tab__label">Latih</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={showTab === 'fert'}
-            className={`modal-tab ${showTab === 'fert' ? 'modal-tab--on' : ''}`}
-            onClick={() => setTab('fert')}
-            data-guide-id="balai-tab-fert"
-            data-balai-tab="fert"
-          >
-            <Sparkles size={15} /> <span className="modal-tab__label">Toko Pupuk</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={showTab === 'pets'}
-            className={`modal-tab ${showTab === 'pets' ? 'modal-tab--on' : ''}`}
-            onClick={() => setTab('pets')}
-            data-guide-id="balai-tab-pets"
-            data-balai-tab="pets"
-          >
-            <PawPrint size={15} /> <span className="modal-tab__label">Hewan & Kandang</span>
-          </button>
-        </div>
-      )}
       {showTab === 'train' ? (
         <TrainTab />
       ) : showTab === 'fert' ? (
@@ -642,7 +655,11 @@ export const HireWorkerModal = () => {
         </div>
       ) : (
         <p className="hire-intro">
-          Pak Tani: “Pekerja di sini rajin dan setia — cukup bayar sekali, tanpa gaji harian!” · Koinmu: <CoinIcon size={14} /> <b>{coins.toLocaleString('id-ID')}</b>
+          <span>
+            Pak Tani: <span className="only-wide">“Pekerja di sini rajin dan setia — cukup bayar sekali, tanpa gaji harian!”</span>
+            <span className="only-compact">“Cukup bayar sekali, tanpa gaji harian!”</span> · Koinmu:
+          </span>{' '}
+          <CoinIcon size={14} /> <b>{coins.toLocaleString('id-ID')}</b>
         </p>
       )}
       <div className="hire-grid hire-grid--4" data-guide-id="hire-grid">

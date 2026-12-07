@@ -223,6 +223,7 @@ const FarmSignAtlas = memo(({ farmName, fenceLevel, kioskOpen, withKiosk, kioskT
     drawRow(
       ctx,
       ROWS.expand,
+      // v1.15: papan hanya penunjuk — perluasan pagar dilakukan di Mode Dekor (tab Kebun & Air)
       cost === null
         ? [
             { text: 'Lahan Maksimal', size: 56, color: '#7C4A21' },
@@ -230,7 +231,7 @@ const FarmSignAtlas = memo(({ farmName, fenceLevel, kioskOpen, withKiosk, kioskT
           ]
         : [
             { text: 'Perluas Lahan', size: 58, color: '#7C4A21' },
-            { text: `${cost} Koin`, size: 50, color: '#C77C00' },
+            { text: 'di Mode Dekor', size: 46, color: '#2F8F4E' },
           ],
       '#FFF8E7',
     );

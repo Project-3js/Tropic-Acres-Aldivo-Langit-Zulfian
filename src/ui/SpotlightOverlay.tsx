@@ -183,9 +183,14 @@ const GuideLayer = ({ view }: { view: GuideView }) => {
         const key = `${vw}x${vh}|${cw}x${ch}|${ringKey}|${tipR ? `${Math.round(tipR.x)},${Math.round(tipR.y)}` : '-'}`;
         if (key !== cardKey) {
           cardKey = key;
-          const topY = view.inModal ? 6 : short ? 46 : 58;
-          const rail = rectOf(document.querySelector('.side-rail'));
-          const leftX = view.inModal ? EDGE : rail ? rail.x + rail.w + 8 : EDGE;
+          // v1.13 — zona aman HP landscape: kanan ≥ 72px (kolom kamera +/−/Fokus), kiri ≥ 64px (rel Surat/Tugas),
+          // atas ≥ 52px (bar HUD). Batas dibaca dari elemen nyata + nilai minimum agar tidak pernah menindih tombol.
+          const rail = view.inModal ? null : rectOf(document.querySelector('.side-rail'));
+          const cam = view.inModal ? null : rectOf(document.querySelector('.cam-controls'));
+          const bar = view.inModal ? null : rectOf(document.querySelector('.top-bar'));
+          const safeL = view.inModal ? EDGE : Math.max(rail ? rail.x + rail.w + 8 : EDGE, short ? 64 : EDGE);
+          const safeR = view.inModal ? EDGE : Math.max(cam ? vw - cam.x + 6 : EDGE, short ? 72 : EDGE);
+          const safeT = view.inModal ? 6 : Math.max(bar ? bar.y + bar.h + 6 : 0, short ? 52 : 58);
           const obstacles: Array<{ r: Rect; w: number }> = [];
           if (tr) obstacles.push({ r: { x: tr.x - 12, y: tr.y - 12, w: tr.w + 24, h: tr.h + 24 }, w: 12 });
           if (tipR) obstacles.push({ r: tipR, w: 6 });
@@ -205,32 +210,51 @@ const GuideLayer = ({ view }: { view: GuideView }) => {
               }
             }
           } else {
-            // panah 3D / karakter di tengah layar, tombol aksi & joystick tetap bebas
+            // panah 3D / karakter di tengah layar; tombol kamera, aksi & joystick tidak boleh tertutup kartu
             if (view.world) obstacles.push({ r: { x: vw / 2 - 90, y: vh / 2 - 120, w: 180, h: 200 }, w: 3 });
+            if (cam) obstacles.push({ r: { x: cam.x - 4, y: cam.y - 4, w: cam.w + 8, h: cam.h + 8 }, w: 10 });
             const act = rectOf(document.querySelector('.action-cluster'));
-            if (act) obstacles.push({ r: act, w: 3 });
+            if (act) obstacles.push({ r: { x: act.x - 6, y: act.y - 6, w: act.w + 12, h: act.h + 12 }, w: 8 });
             const joy = rectOf(document.querySelector('[data-tutorial-target="joystick"]'));
-            if (joy) obstacles.push({ r: joy, w: 2 });
+            if (joy) obstacles.push({ r: joy, w: 4 });
+            if (rail) obstacles.push({ r: rail, w: 6 });
+            // v1.15: Mode Dekor — panel dekor & dialog Perluas Lahan tetap terlihat (kartu di atasnya)
+            const dp = rectOf(document.querySelector('.decor-panel'));
+            if (dp) obstacles.push({ r: dp, w: 3 });
+            const ec = rectOf(document.querySelector('.expand-confirm'));
+            if (ec) obstacles.push({ r: ec, w: 6 });
           }
           const slots: Array<{ x: number; y: number; slot: string }> = [];
-          if (view.banner) slots.push({ x: (vw - cw) / 2, y: topY, slot: 'top' });
-          slots.push({ x: leftX, y: topY, slot: 'top' });
-          slots.push({ x: vw - cw - EDGE, y: topY, slot: 'top' });
-          slots.push({ x: (vw - cw) / 2, y: vh - ch - EDGE, slot: 'bottom' });
+          const right = vw - cw - safeR;
+          const center = (vw - cw) / 2;
+          if (view.banner) slots.push({ x: center, y: safeT, slot: 'top' });
+          // kartu bebas (tanpa target HUD): hanya atas-kanan (jarak kanan 72px) atau atas-tengah; sisi lain cadangan
+          const free = !tr && !view.inModal;
+          if (free) {
+            slots.push({ x: right, y: safeT, slot: 'top' });
+            slots.push({ x: center, y: safeT, slot: 'top' });
+          }
+          const preferred = slots.length;
+          slots.push({ x: safeL, y: safeT, slot: 'top' });
+          slots.push({ x: right, y: safeT, slot: 'top' });
+          slots.push({ x: center, y: vh - ch - EDGE, slot: 'bottom' });
           if (view.inModal) {
             slots.push({ x: EDGE, y: vh - ch - EDGE, slot: 'bottom' });
             slots.push({ x: vw - cw - EDGE, y: vh - ch - EDGE, slot: 'bottom' });
           }
-          slots.push({ x: leftX, y: (vh - ch) / 2, slot: 'mid' });
-          slots.push({ x: vw - cw - EDGE, y: (vh - ch) / 2, slot: 'mid' });
-          slots.push({ x: (vw - cw) / 2, y: topY, slot: 'top' });
+          slots.push({ x: safeL, y: (vh - ch) / 2, slot: 'mid' });
+          slots.push({ x: right, y: (vh - ch) / 2, slot: 'mid' });
+          slots.push({ x: center, y: safeT, slot: 'top' });
+          const minX = Math.min(safeL, Math.max(EDGE, vw - cw - safeR));
+          const maxX = Math.max(minX, vw - cw - safeR);
+          const minY = view.inModal ? EDGE : Math.min(safeT, Math.max(EDGE, vh - ch - EDGE));
           let best = slots[0];
           let bestScore = Infinity;
           slots.forEach((s, i) => {
-            const x = Math.max(EDGE, Math.min(vw - cw - EDGE, s.x));
-            const y = Math.max(EDGE, Math.min(vh - ch - EDGE, s.y));
+            const x = Math.max(minX, Math.min(maxX, s.x));
+            const y = Math.max(minY, Math.min(vh - ch - EDGE, s.y));
             const r = { x, y, w: cw, h: ch };
-            let score = i * 40;
+            let score = i * 40 + (free && i >= preferred ? 40000 : 0);
             for (const o of obstacles) score += overlap(r, o.r) * o.w;
             if (score < bestScore) {
               bestScore = score;
@@ -253,7 +277,7 @@ const GuideLayer = ({ view }: { view: GuideView }) => {
     };
   }, [view.key, targetsKey, extraKey, view.inModal, view.banner, view.world, view.label]);
 
-  const showSkip = !view.primary || view.primary.kind !== 'finish';
+  const showSkip = view.showSkip || !view.primary || view.primary.kind !== 'finish';
   return (
     <div className="guide-layer" aria-live="polite" data-guide-active={view.guideId}>
       {view.dim && view.targets.length > 0 && <div ref={dimRef} className="guide-dim" aria-hidden="true" />}

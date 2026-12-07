@@ -14,17 +14,14 @@ import {
   Moon,
   Sunset,
   Wrench,
-  DoorOpen,
   Droplets,
   Egg,
   PawPrint,
   Sparkles,
-  Fence,
   HeartHandshake,
   Heart,
   Home,
   Hourglass,
-  LogOut,
   Map as MapIcon,
   Paintbrush,
   Pause,
@@ -65,7 +62,7 @@ import {
 import type { FertilizerKind } from '../types/game';
 import { cropProgress, secondsLeft } from '../systems/CropMath';
 import { objectMapOf } from '../systems/FarmIndex';
-import { kioskIsOpen, useGameStore } from '../store/useGameStore';
+import { kioskIsOpen, tutorialHidden, useGameStore } from '../store/useGameStore';
 import { registerHoldRing, startWaterHold, stopWaterHold } from '../systems/Gestures';
 import { cameraRuntime, emitParticles, envRuntime, focusOnPlayer, holdRuntime, inputRuntime, playActionAnim } from '../systems/runtime';
 import { SoundEngine } from '../systems/SoundEngine';
@@ -85,11 +82,8 @@ const ACTION_ICONS: Record<InteractionKind, ReactNode> = {
   harvest: <ShoppingBasket size={34} strokeWidth={2.6} />,
   growing: <Hourglass size={32} strokeWidth={2.6} />,
   fetch_water: <Waves size={34} strokeWidth={2.6} />,
-  enter_house: <DoorOpen size={34} strokeWidth={2.6} />,
-  exit_house: <LogOut size={32} strokeWidth={2.6} />,
   sleep: <BedDouble size={34} strokeWidth={2.6} />,
   clear: <Axe size={34} strokeWidth={2.6} />,
-  expand: <Fence size={34} strokeWidth={2.6} />,
   serve: <Store size={34} strokeWidth={2.6} />,
   help_water: <HeartHandshake size={34} strokeWidth={2.6} />,
   ride_motor: <Bike size={34} strokeWidth={2.6} />,
@@ -111,11 +105,8 @@ const ACTION_HINT: Record<InteractionKind, string> = {
   harvest: 'Ketuk',
   growing: 'Tunggu',
   fetch_water: 'Isi ember',
-  enter_house: 'Masuk',
-  exit_house: 'Keluar',
   sleep: 'Ganti hari',
   clear: 'Pilih paket',
-  expand: 'Perluas',
   serve: 'Layani',
   help_water: 'Bantu',
   ride_motor: 'Pergi',
@@ -246,7 +237,7 @@ const ModeSwitcher = () => {
           aria-selected={mode === it.id}
           className={`mode-switch__item ${mode === it.id ? 'mode-switch__item--on' : ''} ${it.id === 'decor' && pulseDecor ? 'tutorial-pulse' : ''}`}
           data-tutorial-target={`mode-${it.id}`}
-          data-guide-id={`mode-${it.id}`}
+          data-guide-id={it.id === 'decor' ? 'hud-decor-btn' : `mode-${it.id}`}
           onClick={() => {
             SoundEngine.unlock();
             setMode(it.id);
@@ -478,10 +469,11 @@ const WeatherTip = () => {
  * via ref. Resolusi 1 menit (06:00, 06:01, …) tanpa me-render ulang komponen React atau Canvas.
  */
 const ClockPill = () => {
-  const location = useGameStore((s) => s.location);
-  const mode = useGameStore((s) => s.mode);
+  const visit = useGameStore((s) => s.mode === 'visit');
   const open = useGameStore((s) => kioskIsOpen(s));
   const toggleKiosk = useGameStore((s) => s.toggleKiosk);
+  // v1.14: langkah tutorial "Buka / Tutup Kios" → lencana berdenyut lembut
+  const kioskHi = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'KIOSK_CHOICE');
   const weather = useGameStore((s) => s.progress.weather.current);
   const market = useGameStore((s) => isMarketDay(s.progress.dayCount));
   const pillRef = useRef<HTMLDivElement>(null);
@@ -509,7 +501,6 @@ const ClockPill = () => {
     const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
   }, []);
-  const canToggle = location === 'farm' && mode === 'play';
   return (
     <div
       ref={pillRef}
@@ -546,17 +537,23 @@ const ClockPill = () => {
           🎪<span className="market-chip__text"> Pasar Raya</span>
         </span>
       )}
+      {/* v1.14 — tombol BUKA/TUTUP kios: affordance jelas + area sentuh lebih luas (::before) */}
       <button
         type="button"
-        className={`kiosk-chip ${open ? 'kiosk-chip--open' : ''}`}
-        onClick={() => {
+        className={`kiosk-chip ${open ? 'kiosk-chip--open' : ''} ${kioskHi ? 'kiosk-chip--hi' : ''}`}
+        onClick={(e) => {
+          e.stopPropagation();
           SoundEngine.unlock();
-          if (canToggle) toggleKiosk();
+          toggleKiosk();
         }}
-        disabled={!canToggle}
-        title={`Kios ${open ? 'BUKA' : 'TUTUP'} (ketuk untuk buka/tutup)`}
-        aria-label={`Kios ${open ? 'buka' : 'tutup'}`}
+        disabled={visit}
+        aria-pressed={open}
+        title={open ? 'Kios BUKA — ketuk untuk menutup kios' : 'Kios TUTUP — ketuk untuk membuka kios'}
+        aria-label={open ? 'Kios buka, ketuk untuk menutup' : 'Kios tutup, ketuk untuk membuka'}
+        data-guide-id="hud-kiosk-toggle"
+        data-tutorial-target="hud-kiosk-toggle"
       >
+        <Store size={11} strokeWidth={3} aria-hidden="true" />
         <span className="kiosk-chip__text">{open ? 'BUKA' : 'TUTUP'}</span>
       </button>
     </div>
@@ -810,7 +807,9 @@ const ActionCluster = () => {
   const openSeedPicker = useGameStore((s) => s.openSeedPicker);
   // Sumur saat ember penuh: tombol benar-benar nonaktif (tanpa aksi/suara), gaya "selesai"
   const waterFull = interaction?.kind === 'fetch_water' && !interaction.enabled;
-  const pulse = tutorial.active && ACTION_STEPS.includes(tutorial.step) && interaction !== null && interaction.enabled;
+  // v1.14: fase "Lanjut Berkebun (sampai 19:00)" → tanpa denyut tutorial
+  const freeFarm = useGameStore(tutorialHidden);
+  const pulse = tutorial.active && !freeFarm && ACTION_STEPS.includes(tutorial.step) && interaction !== null && interaction.enabled;
   const isWater = interaction?.kind === 'water';
   const fert = useGameStore((s) => s.progress.fertilizer);
   const endHold = () => {
@@ -878,7 +877,7 @@ const ActionCluster = () => {
             }
             return;
           }
-          if (!interaction.enabled && interaction.kind !== 'growing' && interaction.kind !== 'sleep' && interaction.kind !== 'expand') {
+          if (!interaction.enabled && interaction.kind !== 'growing' && interaction.kind !== 'sleep') {
             if (interaction.cost !== undefined) st.pushToast(`Koin kurang! Butuh ${interaction.cost} koin.`, 'warning');
             else if (interaction.kind === 'harvest') {
               st.harvestCell(interaction.cell); // menampilkan pesan "Keranjang penuh (x/y)"

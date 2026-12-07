@@ -515,3 +515,86 @@ EXP: tanam 1–2 (benih Lv. 3+ = 2), siram 1, panen 2–4 sesuai tier benih (+3 
 - *Uji otomatis (mode dev saja):* `window.__TA_GUIDES_OFF = true` menjeda tampilan Panduan Fitur (antrean tetap berjalan) agar skrip uji fitur lain tidak terhalang kartu.
 
 **Akar masalah delay (v1.11):** pemicu Panen Emas sudah masuk antrean saat itu juga, tetapi (1) sutradara hanya mengizinkan SATU panduan aktif dan tidak bisa menyelanya — mini-tutorial level seperti *Upgrade Karakter* (surat → motor → kota → Bengkel) tetap aktif berjam-jam permainan sampai diselesaikan/dilewati, biasanya keesokan harinya; (2) antrean diurutkan kaku menurut `GUIDE_ORDER`, di mana sorotan momen (Emas, VIP) berada paling belakang di bawah semua panduan level; (3) aktivasi menunggu layar "tenang" tanpa toast selama 1,2 dtk + jeda 2,5 dtk + 4 dtk setelah memuat — saat bertani aktif toast terus muncul (termasuk toast "✨ Panen Emas!" itu sendiri), dan VIP keburu pulang sehingga terbuang dari antrean.
+
+## Versi 1.13 — Kepadatan UI HP Landscape (≤ 520px)
+
+Semua perubahan tata letak hanya berlaku di `@media (max-height: 520px)` (HP landscape, mis. 800×360 / 844×390); desktop (tinggi > 540px) tetap seperti semula. Tombol sentuh tetap **≥ 32px**. Tanpa backdrop-blur, tanpa `<Html>` drei, tanpa setState di `useFrame`.
+
+- **Modal bertab dipaku:** `ModalShell` kini punya slot `tabs` — di Papan Tugas, Balai Tani, Kunjungi Kebun, dan Bengkel Upgrade, judul, bar tab, dan kaki (tombol Tutup/aksi) `flex-shrink: 0`; hanya isi tengah yang bergulir (`flex: 1; min-height: 0; overflow-y: auto`). Berlaku juga di desktop, jadi tab tidak pernah ikut tergulung.
+- **Jeda:** judul 1 baris **Jeda · Nama Kebun · Hari ke-X**; 7 tombol menu (12,5px) + **Lanjutkan** tampil utuh tanpa gulir.
+- **Panel Mode Dekor ≈ 33% tinggi layar** (sebelumnya ±48%): tab + 0°/Hapus/Selesai dalam satu baris setinggi 32px, kartu barang horizontal (ikon 28px, teks 11px) dalam satu baris yang bisa digeser, dan petunjuk menjadi 1 baris kecil dengan tooltip.
+- **Papan Tugas:** 3 quest + kartu bonus muat tanpa gulir (baris ringkas: teks 12px, bar progres + hadiah dalam satu baris). **Buku Panen** dalam grid 5×2 (9 komoditas + Telur; ikon 28px, lencana ✨ mungil). **Pencapaian** dalam grid 2 kolom dengan bar progres tipis dan tombol Klaim di kanan.
+- **Balai Tani:** sapaan Pak Tani 1 baris 11px (versi ringkas di HP, versi lengkap di desktop). **Toko Pupuk** (kartu, Beli 1/5, dan catatan 10px) muat tanpa gulir. **Hewan & Kandang** dalam 2 kolom: kiri pilihan Kucing/Shiba + nama + Adopsi, kanan Kandang Ayam. **Rekrut** dan **Latih** dalam grid 2 kolom ringkas; saat tutorial pekerja berjalan, grid Rekrut tetap 4 kolom agar panah menunjuk kartu yang benar. Ikon koin di harga kartu Balai tidak lagi membesar menjadi 40px (bug lama).
+- **Toko Benih** dalam grid 3 kolom ringkas: 2 baris utuh terlihat, dan baris ke-3 mengintip sehingga mudah digulir. **Bengkel & Riset Pasar** lebih ramping; 4 kartu Upgrade Karakter muat tanpa gulir.
+- **Toast:** teks tampil penuh hingga 2 baris (tanpa `nowrap`/elipsis), rata tengah, lebar maks. 520px (72vw di layar < 640px), 11,5px. Tidak menutupi tombol samping HUD.
+- **Kartu Spotlight:** ada zona aman — kanan ≥ 72px (kolom kamera +/−/Fokus), kiri ≥ 64px (rel Surat/Tugas), atas ≥ 52px (bar HUD). Batas dibaca dari elemen nyata. Kartu bebas (tanpa target HUD) ditaruh di atas-kanan atau atas-tengah. Kartu ringkas: lebar 260px, teks 11px, tombol 32px. Tombol kamera, rel, joystick, dan tombol aksi menjadi penghalang berbobot tinggi.
+- **Main Menu & HUD:** papan judul dan tombol lebih rapat sehingga **Pengaturan** dan **Disimpan otomatis…** punya jarak dari tepi bawah. Peringatan GPU tidak lagi terpotong. Nama kebun di HUD kini 11px dengan ruang lebih lebar, dan di 844px tampil utuh ("Kebun Indah Permai").
+
+## Versi 1.14 — Tombol BUKA/TUTUP Kios & Tutorial Bercabang (Tutup Sekarang / Bebas sampai 19:00)
+
+### Tombol BUKA / TUTUP di pill jam
+- Lencana di pill jam Top Bar kini berupa tombol yang jelas: ikon toko + teks, border tegas 2px, bayangan tekan (`scale(0.95)` saat ditekan), kursor pointer di desktop. Hijau = **BUKA**, merah hangat = **TUTUP**. Di HP landscape sempit (≤ 700px) tampil sebagai ikon toko berwarna, bukan titik 11px. Area sentuhnya diperluas lewat `::before` tanpa menambah ukuran tampilan.
+- Atribut `data-guide-id="hud-kiosk-toggle"` (Spotlight Panduan Fitur) dan `data-tutorial-target="hud-kiosk-toggle"` (Tutorial Utama) terpasang tepat di lencananya, bukan di seluruh pill jam. Mengetuk lencana tidak membuka popover cuaca.
+- **Aturan ketuk:**
+  - 06:00–18:59, selain saat hujan deras: lencana men-toggle Buka ↔ Tutup Manual.
+  - Ditutup → *"Kios ditutup — pelanggan baru tidak datang. Ketuk lagi untuk buka."* Pelanggan baru berhenti datang; yang sedang antre atau berjalan pulang perlahan.
+  - Dibuka lagi di hari yang sama → *"Kios dibuka kembali! Pelanggan mulai berdatangan."*
+  - Malam (≥ 19:00 atau ≤ 05:59) → *"Sudah malam, kios tutup otomatis sampai jam 06:00."*
+  - Hujan deras → toast alasan.
+  - Di kota/distrik → *"Kios ada di kebunmu…"*
+  - Status tutup manual ter-reset tiap pagi 06:00: kios siap dibuka lagi, dan Joko boleh membukanya.
+- **Tidur kapan saja:** pintu Rumah dan kasur **Tidur** selalu aktif, juga di siang hari. Menutup kios lalu tidur menyudahi hari lebih awal.
+
+### Langkah tutorial baru: `KIOSK_CHOICE` (Langkah 17/19, setelah penjualan pertama)
+- Cincin sorot + panah memantul menunjuk tepat ke lencana BUKA/TUTUP.
+- Kartu pilihan kompak menampilkan: *"Kamu bisa menekan tombol BUKA / TUTUP ini kapan saja untuk membuka atau menutup kios. Mau lanjut berkebun dulu sampai jam 19:00, atau tutup kios sekarang?"*
+  - Posisi kartu dipilih dari kanan-atas → kanan di bawah label panah → bawah-tengah, yang pertama tidak menumpuk lencana, label panah, +/−/Fokus, rel Surat/Tugas, joystick, maupun tombol aksi.
+  - Zona aman kanan ≥ 72px, atas ≥ 52px di HP. Lencana tetap bisa diketuk langsung (lapisan panah `pointer-events: none`).
+- **Aksi 1 — Tutup Kios Sekarang:** ketuk lencana BUKA yang disorot, atau tombol kartu **Tutup Kios Sekarang**. Kios langsung TUTUP dan tutorial pindah ke langkah **Tidur**: balon *"Kios sudah tutup…"*, panah 3D ke pintu Rumah, lalu panah UI ke tombol **Masuk** dan **Tidur**. Bisa langsung tidur siang itu juga, tanpa menunggu 19:00.
+- **Aksi 2 — Lanjut Berkebun (sampai 19:00):** status tutorial `freeFarm`. Seluruh balon, kartu, panah UI & 3D, denyut tombol, dan sorotan disembunyikan selama jam kios. Pemain bebas menanam, menyiram, panen, dan berjualan; lencana BUKA/TUTUP tetap aktif.
+  - **Kembali pukul 19:00:** tutorial muncul lagi di langkah **Tidur** (±0,3 dtk setelah jam melewati 19:00) dengan toast *"Pak Tani kembali: saatnya istirahat & tidur di rumah!"*.
+  - **Berubah pikiran:** bila pemain menekan TUTUP di tengah fase bebas (mis. 15:00), muncul kartu singkat **Tidur Sekarang** / **Tetap Bebas (sampai 19:00)**.
+  - Fase bebas tidak pernah terbawa ke hari baru dan ikut tersimpan di save.
+- **Panduan Fitur & Cara Bermain:** entri baru **Buka / Tutup Kios** (paling atas, terbuka sejak awal) dengan tombol **Lihat Petunjuk** yang menyorot `hud-kiosk-toggle`, sehingga pemain save lama juga bisa melihatnya. Entri ini tidak pernah muncul otomatis dan ditandai "sudah dilihat" begitu langkah tutorialnya selesai. Glosarium Cara Bermain ikut diperbarui.
+
+## Versi 1.15 — Modal Lebih Ringkas, Jalan Langsung Masuk Rumah, Perluas Lahan di Mode Dekor
+
+### Modal ±15–20% lebih ringkas di HP landscape (`@media (max-height: 520px)`)
+- **Semua modal:** padding ±8–9px, judul 15px, tombol X 30px, tab 30px (11,5px), isi mulai `pt-1`, tombol kaki `min-h 32px` 12px. Judul, tab bar, dan kaki tetap `shrink-0` (≤ 90dvh); hanya isi tengah yang bergulir. Desktop tidak berubah.
+- **Kunjungi Kebun:** kartu NPC ramping — judul ±12,5px, deskripsi 2 baris 10,5px, tombol Kunjungi 30px. Kotak *Kode offline teman* dan *Bagikan kebunmu* kini 1 baris (kolom kode + tombol berdampingan). Di 800×360 dan 844×390 seluruh kartu dan kotak tampil utuh tanpa gulir.
+- **Kotak Surat:** daftar dan isi surat lebih rapat (11px), tombol **Lihat Papan Tugas** ramping. Isi surat dan blok pratinjau hadiah tampil utuh setelah digulir.
+- **Riset Pasar:** dua kolom dan kartu buah lebih ringkas. Bingkai bawah kedua kartu dan tipsnya utuh di atas **Siap, Mengerti!** tanpa gulir.
+- Jeda, Papan Tugas, Toko Benih, Bengkel, dan Balai Tani mengikuti skala yang sama.
+
+### Tanpa tombol "Masuk Rumah"
+- Tombol aksi **Masuk Rumah** dan **Keluar Rumah** dihapus. Karakter cukup berjalan (joystick, WASD, atau ketuk tanah) lewat pintu.
+- Saat melintasi pintu terdengar bunyi pintu, dan efek *cutaway* atap/dinding bekerja di Rumah Tier 1–3.
+- Tombol **Tidur** tetap muncul di dekat kasur.
+- Teks langkah Tidur di tutorial: *"Berjalanlah masuk ke dalam rumah menuju kasur, lalu tekan Tidur!"*
+
+### Perluas Lahan pindah ke Mode Dekor → tab Kebun & Air
+- Tombol aksi dan zona pemicu **Perluas Lahan** di pinggir kebun/pagar dihapus, sehingga tidak pernah lagi kepencet saat menanam atau menyiram.
+- Papan di dekat gerbang kini hanya penunjuk: *"Perluas Lahan — di Mode Dekor"*.
+- **Kartu baru `Perluas Lahan`** (hijau, paling depan, `data-guide-id="decor-expand-land"`):
+  - Menampilkan ukuran sekarang → berikutnya beserta biaya, misalnya `12×12 → 20×20 · 300`.
+  - Saat koin kurang, muncul toast *"Butuh X Koin…"*.
+  - Bila sudah maksimal tampil lencana **✓ Lahan Maksimal** (nonaktif).
+  - Mengetuk kartu membuka dialog konfirmasi ringkas di atas panel. Tombol **Perluas** langsung melebarkan pagar (efek, suara, dan batas grid baru) tanpa keluar dari Mode Dekor.
+  - Perluasan tidak punya syarat level di kode, hanya koin.
+- Keterangan fungsi 1 baris (9,5–10px) di kartu tab Kebun & Air: Petak Tanah *"Lahan tanam baru"*, Sprinkler Otomatis *"Siram area 3×3"*, Saluran Air *"Hiasan parit air"*, Perluas Lahan *"Perlebar pagar"*.
+  - Kartu dekor dilebarkan agar nama, keterangan, dan harga muat dalam satu deret. Panel tetap ±32% tinggi layar.
+- Atribut Spotlight baru: `hud-decor-btn` (tombol Dekor di HUD), `decor-tab-farm`, `decor-item-plot`, `decor-item-sprinkler`, `decor-expand-land`.
+
+### Panduan baru (antrean anti-tumpuk, boleh tampil di Mode Dekor)
+- **`guide_expand_land` — Perluas Lahan (Mode Dekor):**
+  - Pemicu: setelah tutorial utama, di kebun, pagar masih 12×12, dan koin ≥ 300 atau sudah Hari ke-2.
+  - Langkah 1 menyorot tombol Mode Dekor. Langkah 2 menyorot kartu Perluas Lahan (dengan *"Buka tab Kebun & Air"* bila tab lain aktif).
+  - Selesai otomatis saat kartu ditekan, atau lewat **Mengerti** / **Lewati**.
+- **`highlight_decor_farm_tools` — Petak Tanah & Sprinkler Otomatis:**
+  - Pemicu: pertama kali membuka Mode Dekor, atau Hari ke-2.
+  - Di luar Mode Dekor menyorot tombol Mode Dekor; di tab Kebun & Air menyorot Petak Tanah dan Sprinkler sekaligus.
+  - Tombol **Mengerti** + **Lewati**.
+- Sutradara panduan kini mendukung langkah `decor` (keluar dari Mode Dekor → kembali ke langkah tombol Mode Dekor). Kartu menghindari panel dekor dan dialog konfirmasi, serta mematuhi zona aman (atas ≥ 52, kanan ≥ 68, kiri ≥ 64).
+- Keduanya terdaftar di **Panduan Fitur** dengan tombol **Lihat Petunjuk** (16 fitur).
+- **Save lama:** yang sudah pernah memperluas pagar atau punya sprinkler ditandai selesai; yang belum tetap mendapat panduannya.
+- Teks Cara Bermain, hadiah akhir tutorial, dan toast "di luar pagar" diperbarui (tidak lagi menyebut papan dekat gerbang).

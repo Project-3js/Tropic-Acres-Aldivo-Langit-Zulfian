@@ -1,10 +1,8 @@
 import {
   BED_WORLD,
   CROPS,
-  EXPAND_SIGN_CELL,
   FARM_MOTOR,
   FENCE_LEVELS,
-  HOUSE_DOOR_WORLD,
   INTERACT_RADIUS,
   KIOSK_RECT,
   OBSTACLES,
@@ -121,7 +119,7 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
   const isVisit = ctx.mode === 'visit';
   const R = INTERACT_RADIUS;
 
-  // Di dalam rumah: kasur & pintu keluar
+  // Di dalam rumah: hanya kasur (v1.15 — masuk/keluar rumah cukup berjalan lewat pintu, tanpa tombol)
   if (playerRuntime.insideHouse) {
     const dBed = Math.hypot(px - BED_WORLD.x, pz - BED_WORLD.z);
     if (dBed <= R) {
@@ -129,14 +127,11 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
         ? make('sleep', 'Kasur Tetangga', false, BED_WORLD.x, BED_WORLD.z, -2)
         : make('sleep', 'Tidur', true, BED_WORLD.x, BED_WORLD.z, -2);
     }
-    if (pz > 24.9) return make('exit_house', 'Keluar Rumah', true, HOUSE_DOOR_WORLD.x, HOUSE_DOOR_WORLD.z, -3);
     return null;
   }
 
   // Tier 0: bangunan & titik penting
   const tier0: Array<{ d: number; it: Candidate }> = [];
-  const dDoor = Math.hypot(px - HOUSE_DOOR_WORLD.x, pz - HOUSE_DOOR_WORLD.z);
-  if (dDoor <= 1.35) tier0.push({ d: dDoor, it: make('enter_house', 'Masuk Rumah', true, HOUSE_DOOR_WORLD.x, HOUSE_DOOR_WORLD.z, -4) });
 
   if (!isVisit) {
     const dWell = rectDistance(WELL_RECT, px, pz);
@@ -178,18 +173,7 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
     const [rx, rz] = RESEARCH_BOARD_CELL;
     const dBoard = rectDistance({ minX: rx, maxX: rx, minZ: rz, maxZ: rz }, px, pz);
     if (dBoard <= R - 0.3) tier0.push({ d: dBoard + 0.2, it: make('research_board', 'Riset Pasar', true, rx + 0.5, rz + 0.5, -12) });
-    const [sx, sz] = EXPAND_SIGN_CELL;
-    const dSign = rectDistance({ minX: sx, maxX: sx, minZ: sz, maxZ: sz }, px, pz);
-    if (dSign <= R) {
-      const cost = FENCE_LEVELS[farm.fenceLevel].upgradeCost;
-      tier0.push({
-        d: dSign,
-        it:
-          cost === null
-            ? make('expand', 'Lahan Maksimal', false, sx + 0.5, sz + 0.5, -7)
-            : make('expand', `Perluas Lahan (${cost})`, ctx.progress.coins >= cost, sx + 0.5, sz + 0.5, -7, cost),
-      });
-    }
+    // v1.15: papan "Perluas Lahan" hanya penunjuk — perluasan pagar kini di Mode Dekor → tab Kebun & Air
   }
   if (tier0.length > 0) {
     tier0.sort((a, b) => a.d - b.d);

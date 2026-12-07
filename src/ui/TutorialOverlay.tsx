@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowBigDown, ChevronRight, Gift } from 'lucide-react';
+import { ArrowBigDown, ChevronRight, Gift, Moon, Sprout } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { CROP_ORDER, TUTORIAL_EXP, TUTORIAL_REWARD, isKioskHours } from '../data/catalog';
-import { TOUR_STEPS, TUTORIAL_ORDER, bigModalOpen, useGameStore, type GameStore } from '../store/useGameStore';
+import { TOUR_STEPS, TUTORIAL_ORDER, bigModalOpen, tutorialFreeFarm, useGameStore, type GameStore } from '../store/useGameStore';
 import type { TutorialStep } from '../types/game';
 import { BASIC_WORKERS, WORKERS, WORKER_ORDER } from '../data/workers';
 import { PakTaniAvatar } from './CropIcon';
@@ -42,6 +42,8 @@ const resolvePointer = (s: GameStore): string | null => {
   if (s.screen !== 'PLAYING' || s.traveling || s.sleeping) return null;
   if (s.location === 'district' && s.workerTut !== 'off') return resolveWorkerPointer(s);
   if (!t.active) return null;
+  // v1.14: fase "Lanjut Berkebun (sampai 19:00)" → tanpa panah/cincin tutorial
+  if (tutorialFreeFarm(s)) return null;
   if (s.recap) return 'recap-continue|Pencet untuk lanjut!';
   if (t.step === 'FINISH_GUIDE') return s.levelUps.length > 0 ? null : 'tutorial-claim|Ambil hadiahmu!';
   if (s.levelUps.length > 0 || s.modals.pause || s.modals.settings || s.modals.visit || s.modals.howToPlay) return null;
@@ -86,12 +88,15 @@ const resolvePointer = (s: GameStore): string | null => {
     case 'HARVEST_AND_SELL':
       if (it?.kind === 'harvest') return 'action|Pencet ini!';
       if (!isKioskHours(s.clockMinutes) && CROP_ORDER.some((c) => s.progress.harvest[c] > 0)) {
-        return it?.kind === 'enter_house' || it?.kind === 'sleep' ? 'action|Pencet ini!' : null;
+        return it?.kind === 'sleep' ? 'action|Pencet ini!' : null;
       }
       if (it?.kind === 'kiosk_toggle' && it.enabled && !s.progress.kioskOpen) return 'action|Pencet ini!';
       return it?.kind === 'serve' && it.enabled ? 'action|Pencet ini!' : null;
+    case 'KIOSK_CHOICE':
+      // sorot lencana BUKA/TUTUP di pill jam (kartu pilihan berada di kanan, tidak menutupi target)
+      return s.location === 'farm' ? 'hud-kiosk-toggle|Buka / Tutup di sini' : null;
     case 'SLEEP_NEXT_DAY':
-      return it?.kind === 'enter_house' || it?.kind === 'sleep' ? 'action|Pencet ini!' : null;
+      return it?.kind === 'sleep' ? 'action|Pencet ini!' : null;
     default:
       return null;
   }
@@ -255,6 +260,133 @@ const useBubbleFlag = (shown: boolean) => {
 };
 
 // ----------------------------------------------------------------------------
+// v1.14 — kartu pilihan "Buka / Tutup Kios": di kanan-atas (zona aman kanan ≥ 72px, di bawah Top Bar),
+// tidak pernah menutupi lencana BUKA/TUTUP yang disorot maupun label panahnya. Posisi dihitung saat
+// muncul & saat ukuran layar berubah (bukan per frame). Toast menyingkir ke kiri kartu, di bawah label panah.
+// ----------------------------------------------------------------------------
+interface ChoiceButton {
+  id: string;
+  text: string;
+  icon: ReactNode;
+  tone: 'close' | 'free';
+  onClick: () => void;
+}
+
+const ChoiceCard = ({ k, stepLabel, title, text, buttons, onSkip }: { k: string; stepLabel: string; title: string; text: ReactNode; buttons: ChoiceButton[]; onSkip: () => void }) => {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    const rectOf = (sel: string): DOMRect | null => {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (!el) return null;
+      const hidden = el.closest<HTMLElement>('.tut-pointer');
+      if (hidden && getComputedStyle(hidden).visibility === 'hidden') return null;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    };
+    const overlapArea = (x: number, y: number, w: number, h: number, r: DOMRect | null, pad = 6): number => {
+      if (!r) return 0;
+      const ow = Math.min(x + w, r.right + pad) - Math.max(x, r.left - pad);
+      const oh = Math.min(y + h, r.bottom + pad) - Math.max(y, r.top - pad);
+      return ow > 0 && oh > 0 ? ow * oh : 0;
+    };
+    // pilih posisi pertama yang tidak menumpuk: kanan-atas → kanan di bawah label panah → bawah-tengah → tengah
+    const place = () => {
+      const card = ref.current;
+      if (!card) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const short = vh <= 520;
+      const cw = card.offsetWidth;
+      const ch = card.offsetHeight;
+      const bar = rectOf('.top-bar');
+      const chip = rectOf('[data-guide-id="hud-kiosk-toggle"]');
+      const tip = rectOf('.tut-pointer__tip');
+      const cams = rectOf('.cam-controls');
+      const obstacles = [chip, tip, cams, rectOf('.side-rail'), rectOf('.action-cluster'), rectOf('[data-tutorial-target="joystick"]')];
+      const safeR = Math.max(cams ? vw - cams.left + 8 : 8, 72);
+      const safeT = Math.max(bar ? bar.bottom + 8 : 0, short ? 52 : 62);
+      const xR = vw - safeR - cw;
+      const xC = Math.max(64, (vw - cw) / 2);
+      const cands: Array<[number, number]> = [
+        [xR, safeT],
+        [xR, Math.max(safeT, tip ? tip.bottom + 6 : safeT)],
+        [xC, Math.max(safeT, vh - ch - 10)],
+        [xC, Math.max(safeT, (vh - ch) / 2)],
+      ];
+      let best = cands[0];
+      let bestScore = Infinity;
+      cands.forEach(([x, y], i) => {
+        const yy = Math.min(y, vh - ch - 4);
+        const score = obstacles.reduce((a, r) => a + overlapArea(x, yy, cw, ch, r), 0) + i;
+        if (score < bestScore) {
+          bestScore = score;
+          best = [x, yy];
+        }
+      });
+      card.style.left = `${Math.round(best[0])}px`;
+      card.style.top = `${Math.round(best[1])}px`;
+      card.style.right = 'auto';
+      card.dataset.placed = '1';
+      // toast: kartu di atas → menyingkir ke kiri kartu; selalu di bawah label panah lencana
+      const high = best[1] < vh * 0.4;
+      root.dataset.tutChoice = '1';
+      root.style.setProperty('--tut-choice-toast-right', high ? `${Math.round(vw - best[0] + 8)}px` : '80px');
+      root.style.setProperty('--tut-choice-ptr', `${Math.round(Math.max(tip ? tip.bottom : 0, safeT - 6))}px`);
+    };
+    let r1 = 0;
+    let r2 = 0;
+    r1 = requestAnimationFrame(() => {
+      r2 = requestAnimationFrame(place);
+    });
+    const t1 = window.setTimeout(place, 350);
+    window.addEventListener('resize', place);
+    return () => {
+      cancelAnimationFrame(r1);
+      cancelAnimationFrame(r2);
+      window.clearTimeout(t1);
+      window.removeEventListener('resize', place);
+      delete root.dataset.tutChoice;
+    };
+  }, [k]);
+  return (
+    <motion.aside
+      ref={ref}
+      key={k}
+      className="tut-choice"
+      role="dialog"
+      aria-label={title}
+      data-tut-choice-card={k}
+      initial={{ opacity: 0, y: -10, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 340, damping: 26 }}
+    >
+      <div className="tut-choice__head">
+        <span className="tut-choice__avatar">
+          <PakTaniAvatar size={30} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <span className="tutorial-bubble__step">{stepLabel}</span>
+          <p className="tut-choice__title">{title}</p>
+        </div>
+        <button type="button" className="tutorial-bubble__skip" onClick={onSkip} title="Lewati seluruh tutorial">
+          Lewati Tutorial
+        </button>
+      </div>
+      <p className="tut-choice__text">{text}</p>
+      <div className="tut-choice__actions">
+        {buttons.map((b) => (
+          <button key={b.id} type="button" className={`tut-choice__btn tut-choice__btn--${b.tone}`} onClick={b.onClick} data-tut-choice={b.id}>
+            {b.icon}
+            <span>{b.text}</span>
+          </button>
+        ))}
+      </div>
+    </motion.aside>
+  );
+};
+
+// ----------------------------------------------------------------------------
 // Balon Pak Tani + kartu hadiah akhir
 // ----------------------------------------------------------------------------
 export const TutorialOverlay = () => {
@@ -272,9 +404,16 @@ export const TutorialOverlay = () => {
   const skip = useGameStore((s) => s.skipTutorial);
   const claim = useGameStore((s) => s.claimTutorialReward);
   const next = useGameStore((s) => s.tutorialNext);
-  const bubbleShown = tutorial.active && !blocking && !traveling && !modalOpen && tutorial.step !== 'FINISH_GUIDE';
-  // kartu tur ada di tengah layar → toast tak perlu bergeser
-  useBubbleFlag(bubbleShown && !TOUR_STEPS.includes(tutorial.step));
+  const choose = useGameStore((s) => s.tutorialKioskChoice);
+  const answerPrompt = useGameStore((s) => s.tutorialFreeFarmPrompt);
+  const dayCount = useGameStore((s) => s.progress.dayCount);
+  // v1.14: fase "Lanjut Berkebun (sampai 19:00)" → balon & panah disembunyikan (kecuali kartu tawaran tidur)
+  const freeFarm = useGameStore(tutorialFreeFarm);
+  const bubbleShown = tutorial.active && !blocking && !traveling && !modalOpen && tutorial.step !== 'FINISH_GUIDE' && !freeFarm;
+  const choiceShown = bubbleShown && tutorial.step === 'KIOSK_CHOICE';
+  const promptShown = tutorial.active && freeFarm && tutorial.freeFarmPrompt && !blocking && !traveling && !modalOpen;
+  // kartu tur ada di tengah layar & kartu pilihan kios di kanan → toast tak perlu bergeser ke kanan balon
+  useBubbleFlag(bubbleShown && !TOUR_STEPS.includes(tutorial.step) && tutorial.step !== 'KIOSK_CHOICE');
 
   // Penunjuk UI tetap dipasang untuk mini-tutorial Distrik Pak Tani walau tutorial utama selesai
   if (!tutorial.active) return <TutorialPointer />;
@@ -302,7 +441,7 @@ export const TutorialOverlay = () => {
                 <b>Bersihkan Lahan Massal</b>: ketuk pohon/batu di dalam pagar, pilih paket 3×3, 1–2 baris, atau semua — makin banyak makin hemat (hingga −35%).
               </li>
               <li>
-                Papan <b>Perluas Lahan</b> dekat gerbang membuka hutan di sekitar kebun untuk petak baru.
+                <b>Perluas Lahan</b> kini ada di <b>Mode Dekor → tab Kebun & Air</b>: lebarkan pagar untuk petak baru (aman dari salah pencet saat berkebun).
               </li>
               <li>
                 <b>Upgrade Karakter</b> di Bengkel Pasar Kota: jalan lebih cepat, tanam & siram kilat, ember lebih besar. Mulai Lv. 4 ada juga <b>Upgrade Bangunan</b> (Rumah & Kios Tier 2–3).
@@ -322,6 +461,44 @@ export const TutorialOverlay = () => {
           </footer>
         </motion.div>
       </div>
+    );
+  } else if (choiceShown) {
+    const idx = TUTORIAL_ORDER.indexOf(tutorial.step);
+    body = (
+      <ChoiceCard
+        k="kiosk-choice"
+        stepLabel={`Langkah ${idx + 1}/${TUTORIAL_ORDER.length}`}
+        title="Tombol Buka / Tutup Kios"
+        text={
+          <>
+            Kamu bisa menekan tombol <b>BUKA / TUTUP</b> ini kapan saja untuk membuka atau menutup kios. Mau lanjut berkebun dulu sampai jam 19:00, atau tutup kios
+            sekarang?
+          </>
+        }
+        onSkip={skip}
+        buttons={[
+          { id: 'close', tone: 'close', text: 'Tutup Kios Sekarang', icon: <Moon size={15} strokeWidth={2.8} />, onClick: () => choose('close') },
+          { id: 'free', tone: 'free', text: 'Lanjut Berkebun (sampai 19:00)', icon: <Sprout size={15} strokeWidth={2.8} />, onClick: () => choose('free') },
+        ]}
+      />
+    );
+  } else if (promptShown) {
+    body = (
+      <ChoiceCard
+        k="free-farm-prompt"
+        stepLabel="Bebas berkebun · sampai 19:00"
+        title="Kios sudah tutup 🌙"
+        text={
+          <>
+            Kamu bisa langsung <b>masuk rumah & tidur sekarang</b> untuk menutup hari lebih awal, atau tetap bebas berkebun sampai jam 19:00.
+          </>
+        }
+        onSkip={skip}
+        buttons={[
+          { id: 'sleep', tone: 'close', text: 'Tidur Sekarang', icon: <Moon size={15} strokeWidth={2.8} />, onClick: () => answerPrompt('sleep') },
+          { id: 'stay', tone: 'free', text: 'Tetap Bebas (sampai 19:00)', icon: <Sprout size={15} strokeWidth={2.8} />, onClick: () => answerPrompt('stay') },
+        ]}
+      />
     );
   } else if (bubbleShown) {
     const idx = TUTORIAL_ORDER.indexOf(tutorial.step);
@@ -439,14 +616,29 @@ export const TutorialOverlay = () => {
           harvested === 0
             ? 'Lihat, tanamanmu tumbuh cepat karena disiram! Begitu matang, tekan Panen — sekali panen bisa dapat beberapa hasil sekaligus!'
             : !kioskHours
-              ? 'Sudah malam, kios tutup sampai pukul 06:00. Tidur dulu di rumah — besok pagi buka kios dan layani pelanggan pertamamu!'
+              ? 'Sudah malam, kios tutup sampai pukul 06:00. Tidur dulu: berjalanlah masuk ke dalam rumah menuju kasur, lalu tekan Tidur! Besok pagi buka kios & layani pelanggan pertamamu.'
               : !kioskOpen
                 ? 'Keren! Bawa hasil panen ke Kios di luar gerbang, lalu tekan Buka Kios.'
                 : 'Kios sudah BUKA! Tunggu pelanggan pertama datang, lalu tekan Layani Pelanggan.';
         break;
       case 'SLEEP_NEXT_DAY':
       default:
-        text = 'Kalau hari sudah selesai atau malam tiba, tidurlah di rumah untuk melihat rekap penghasilan hari ini dan lanjut ke esok pagi!';
+        // v1.15: tidak ada lagi tombol "Masuk Rumah" — cukup berjalan masuk lewat pintu
+        text = !kioskHours ? (
+          <>
+            Sudah malam — saatnya istirahat! Berjalanlah masuk ke dalam rumah menuju kasur, lalu tekan <b>Tidur</b> untuk melihat rekap & membuka Hari ke-
+            {dayCount + 1}.
+          </>
+        ) : !kioskOpen ? (
+          <>
+            Kios sudah tutup. Berjalanlah masuk ke dalam rumah menuju kasur, lalu tekan <b>Tidur</b>! Hari ditutup lebih awal & rekap penghasilan tampil.
+          </>
+        ) : (
+          <>
+            Kalau hari sudah selesai atau malam tiba, berjalanlah masuk ke dalam rumah menuju kasur, lalu tekan <b>Tidur</b>! Rekap penghasilan tampil & esok pagi
+            dimulai.
+          </>
+        );
         break;
     }
     const stepLabel = `Langkah ${idx + 1}/${TUTORIAL_ORDER.length}`;

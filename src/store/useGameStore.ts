@@ -211,6 +211,9 @@ export interface GameStore {
   lastNpcSpawnAt: number;
   interaction: Interaction | null;
   selectedObstacle: number | null;
+  /** v1.15 — dialog konfirmasi "Perluas Lahan" di Mode Dekor (tab Kebun & Air) */
+  expandConfirm: boolean;
+  setExpandConfirm: (open: boolean) => void;
   sleeping: boolean;
 
   location: GameLocation;
@@ -315,6 +318,12 @@ export interface GameStore {
   clockTick: (dtMs: number) => void;
   gainExp: (amount: number, x?: number, z?: number) => void;
   toggleKiosk: () => void;
+  /** v1.14 — ubah status kios (toast, Joko, tutorial). Tanpa cek jam — pemanggil yang memeriksa. */
+  setKioskOpen: (open: boolean) => void;
+  /** v1.14 — pilihan di langkah tutorial KIOSK_CHOICE */
+  tutorialKioskChoice: (choice: 'close' | 'free') => void;
+  /** v1.14 — kios ditutup saat fase bebas: 'sleep' = pandu ke Tidur sekarang, 'stay' = tetap bebas sampai 19:00 */
+  tutorialFreeFarmPrompt: (choice: 'sleep' | 'stay') => void;
   openResearch: () => void;
   buyUpgrade: (stat: UpgradeStat) => void;
   startPlantGesture: (cell: number, cropId: CropId) => void;
@@ -401,6 +410,7 @@ export const TUTORIAL_ORDER: TutorialStep[] = [
   'INTERACTIVE_PLANT',
   'INTERACTIVE_WATER',
   'HARVEST_AND_SELL',
+  'KIOSK_CHOICE',
   'SLEEP_NEXT_DAY',
   'FINISH_GUIDE',
 ];
@@ -423,9 +433,20 @@ const TUTORIAL_EVENT_FOR: Partial<Record<TutorialStep, TutorialEvent>> = {
   INTERACTIVE_PLANT: 'planted',
   INTERACTIVE_WATER: 'watered',
   HARVEST_AND_SELL: 'sold',
+  KIOSK_CHOICE: 'kiosk_closed',
   SLEEP_NEXT_DAY: 'slept',
 };
-const freshTutorial = (active: boolean): TutorialState => ({ active, step: 'TOUR_INFO', boughtInTown: false });
+const freshTutorial = (active: boolean): TutorialState => ({ active, step: 'TOUR_INFO', boughtInTown: false, freeFarm: false, freeFarmPrompt: false });
+
+/**
+ * v1.14 — fase "Lanjut Berkebun (sampai 19:00)": selama jam kios (06:00–19:00) seluruh UI tutorial
+ * (balon, kartu, panah UI & 3D) disembunyikan; pukul 19:00 tutorial kembali di langkah Tidur.
+ */
+export const tutorialFreeFarm = (s: Pick<GameStore, 'tutorial' | 'clockMinutes'>): boolean =>
+  s.tutorial.active && s.tutorial.freeFarm && isKioskHours(s.clockMinutes);
+/** v1.14 — UI tutorial disembunyikan total (fase bebas tanpa kartu tawaran tidur) */
+export const tutorialHidden = (s: Pick<GameStore, 'tutorial' | 'clockMinutes'>): boolean => tutorialFreeFarm(s) && !s.tutorial.freeFarmPrompt;
+const KIOSK_GUIDE_ID = 'highlight_kiosk_toggle' as const;
 
 // Lini masa perjalanan motor (ms sejak tombol Berangkat ditekan)
 const TRAVEL_MOUNT_MS = 350;
@@ -1010,12 +1031,25 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   featureGuideQueue: [],
   uiTabs: { quests: 'daily', balai: 'hire', shop: 'char', visit: 'online' },
   setUiTab: (key, value) => set((s) => ({ uiTabs: { ...s.uiTabs, [key]: value } })),
+
+  setExpandConfirm: (open) => {
+    const s = get();
+    if (open && FENCE_LEVELS[s.farm.fenceLevel].upgradeCost === null) {
+      s.pushToast('Lahanmu sudah seluas-luasnya!', 'info');
+      SoundEngine.play('click');
+      return;
+    }
+    if (open === s.expandConfirm) return;
+    SoundEngine.play(open ? 'pop' : 'click');
+    set({ expandConfirm: open });
+  },
   community: [],
 
   npcs: [],
   lastNpcSpawnAt: 0,
   interaction: null,
   selectedObstacle: null,
+  expandConfirm: false,
   sleeping: false,
 
   location: 'farm',
@@ -1299,12 +1333,6 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         // ember penuh → tombol nonaktif: tidak ada aksi, toast, maupun suara
         if (it.enabled) s.fetchWater();
         break;
-      case 'enter_house':
-        s.enterHouse();
-        break;
-      case 'exit_house':
-        s.exitHouse();
-        break;
       case 'sleep':
         if (it.enabled) s.sleep();
         else {
@@ -1315,12 +1343,6 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       case 'clear':
         // Panel Bersihkan Lahan (1 objek / 3×3 / baris / semua) — bukan langsung hapus 1 objek
         s.openBulkClear(it.cell);
-        break;
-      case 'expand':
-        if (FENCE_LEVELS[s.farm.fenceLevel].upgradeCost === null) {
-          s.pushToast('Lahanmu sudah seluas-luasnya!', 'info');
-          SoundEngine.play('click');
-        } else s.expandFence();
         break;
       case 'serve':
         s.serveCustomer();
@@ -1620,6 +1642,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       progress: { ...base, ...deliverDaily(base, farm, dayCount) },
       clockMinutes: DAY_START,
       sleeping: false,
+      // v1.14: fase bebas berkebun tidak pernah terbawa ke hari baru
+      ...(st.tutorial.freeFarm || st.tutorial.freeFarmPrompt ? { tutorial: { ...st.tutorial, freeFarm: false, freeFarmPrompt: false } } : {}),
       recap: {
         day: st.progress.dayCount,
         coins: t.coins,
@@ -1710,6 +1734,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     set({
       farm: { ...s.farm, fenceLevel: nextLevel, updatedAt: Date.now() },
       progress: { ...s.progress, coins: s.progress.coins - cur.upgradeCost },
+      expandConfirm: false,
     });
     SoundEngine.play('upgrade');
     emitGuideEvent('highlight_bulk_clear');
@@ -1963,7 +1988,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const x = cellX(cell);
     const z = cellZ(cell);
     if (!isInsideFence(bounds, x, z)) {
-      s.pushToast('Area hutan ini di luar pagar. Perluas lahan dulu lewat papan di dekat gerbang.', 'info');
+      s.pushToast('Area hutan ini di luar pagar. Perluas lahan dulu di Mode Dekor → tab Kebun & Air.', 'info');
       SoundEngine.play('click');
       return;
     }
@@ -2016,10 +2041,13 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         modals: { ...s.modals, seedPicker: false, inventory: false },
         decor: { ...s.decor, erase: false },
         interaction: null,
+        expandConfirm: false,
       });
+      // v1.15: pertama kali membuka Mode Dekor → sorotan Petak Tanah & Sprinkler (antrean panduan)
+      emitGuideEvent('highlight_decor_farm_tools');
     } else {
       cameraRuntime.targetZoom = Math.min(80, cameraRuntime.targetZoom / 0.8);
-      set({ mode: 'play', decor: { ...s.decor, selectedItem: null, erase: false } });
+      set({ mode: 'play', decor: { ...s.decor, selectedItem: null, erase: false }, expandConfirm: false });
       // v1.10: keluar Mode Dekor → unggah tata letak terbaru (dilewati bila tidak ada perubahan)
       if (s.mode === 'decor') get().requestAutoSync('dekor');
     }
@@ -2539,10 +2567,17 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const t = s.tutorial;
     if (!t.active || t.step === 'FINISH_GUIDE') return;
     if (TUTORIAL_EVENT_FOR[t.step] !== evt) return;
-    const nextStep = TUTORIAL_ORDER[TUTORIAL_ORDER.indexOf(t.step) + 1];
+    let nextStep = TUTORIAL_ORDER[TUTORIAL_ORDER.indexOf(t.step) + 1];
+    // v1.14: penjualan pertama tepat menjelang 19:00 → pilihan buka/tutup tidak relevan, langsung ke Tidur
+    if (nextStep === 'KIOSK_CHOICE' && !isKioskHours(s.clockMinutes)) nextStep = 'SLEEP_NEXT_DAY';
     // langkah "Ayo jalan" dimulai dari nol (jarak yang ditempuh selama tur tidak dihitung)
     if (nextStep === 'MOVE') playerRuntime.traveled = 0;
-    set({ tutorial: { ...t, step: nextStep } });
+    // tombol BUKA/TUTUP sudah diperkenalkan → tandai di Panduan Fitur
+    const seenKiosk = nextStep === 'SLEEP_NEXT_DAY' && !s.progress.seenFeatureGuides[KIOSK_GUIDE_ID];
+    set({
+      tutorial: { ...t, step: nextStep, freeFarm: false, freeFarmPrompt: false },
+      ...(seenKiosk ? { progress: { ...s.progress, seenFeatureGuides: { ...s.progress.seenFeatureGuides, [KIOSK_GUIDE_ID]: true } } } : {}),
+    });
     SoundEngine.play(nextStep === 'FINISH_GUIDE' ? 'harvest' : 'pop');
   },
 
@@ -2625,7 +2660,17 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     if (crossed(KIOSK_CLOSE)) {
       const cur = get();
       if (cur.progress.kioskOpen) set({ progress: { ...cur.progress, kioskOpen: false } });
-      get().pushToast('Pukul 19:00 — Kios TUTUP. Pelanggan pulang, malam pun tiba.', 'info');
+      // v1.14 — fase bebas berkebun / pilihan kios selesai pukul 19:00 → tutorial kembali di langkah Tidur
+      const t = get().tutorial;
+      if (t.active && (t.freeFarm || t.step === 'KIOSK_CHOICE')) {
+        const p = get().progress;
+        set({
+          tutorial: { ...t, step: t.step === 'KIOSK_CHOICE' ? 'SLEEP_NEXT_DAY' : t.step, freeFarm: false, freeFarmPrompt: false },
+          progress: { ...p, seenFeatureGuides: { ...p.seenFeatureGuides, [KIOSK_GUIDE_ID]: true } },
+        });
+        get().pushToast('Pukul 19:00 — Kios TUTUP. Pak Tani kembali: saatnya istirahat & tidur di rumah!', 'info');
+        SoundEngine.play('pop');
+      } else get().pushToast('Pukul 19:00 — Kios TUTUP. Pelanggan pulang, malam pun tiba.', 'info');
       SoundEngine.play('kiosk');
     }
     const wNow = get().progress.weather;
@@ -2686,22 +2731,79 @@ export const useGameStore = create<GameStore>()((set, get) => ({
 
   toggleKiosk: () => {
     const s = get();
-    if (!isKioskHours(s.clockMinutes)) {
-      s.pushToast('Kios buka pukul 06:00.', 'info');
+    if (s.mode === 'visit') return;
+    const deny = (text: string) => {
+      s.pushToast(text, 'info');
       SoundEngine.play('click');
-      return;
-    }
-    const open = !s.progress.kioskOpen;
+    };
+    // v1.14 — tombol BUKA/TUTUP di jam: hanya men-toggle pada jam operasional & bukan hujan deras
+    if (s.location !== 'farm') return deny('Kios ada di kebunmu — buka atau tutup kios saat kamu di kebun.');
+    if (!isKioskHours(s.clockMinutes)) return deny('Sudah malam, kios tutup otomatis sampai jam 06:00.');
+    if (s.progress.weather.current === 'hujan_deras') return deny('Hujan deras — warga berteduh di rumah, kios sepi sampai hujan reda.');
+    get().setKioskOpen(!s.progress.kioskOpen);
+  },
+
+  setKioskOpen: (open) => {
+    const s = get();
+    if (s.progress.kioskOpen === open) return;
+    const day = s.progress.dayCount;
+    // dibuka lagi setelah ditutup manual hari ini?
+    const reopened = open && workerRuntime.sellerHoldDay === day;
     set({ progress: { ...s.progress, kioskOpen: open } });
-    // Pemain menutup kios sendiri → Joko tidak membukanya lagi sampai esok pagi
-    workerRuntime.sellerHoldDay = open ? -1 : s.progress.dayCount;
+    // Pemain menutup kios sendiri → Joko tidak membukanya lagi sampai esok pagi (06:00 = hari baru, otomatis ter-reset)
+    workerRuntime.sellerHoldDay = open ? -1 : day;
     SoundEngine.play('kiosk');
+    const t = get().tutorial;
     if (open) {
+      if (t.active && t.freeFarmPrompt) set({ tutorial: { ...t, freeFarmPrompt: false } });
       s.pushToast(
-        totalHarvest(s.progress) > 0 ? 'Kios BUKA! Pelanggan segera berdatangan.' : 'Kios BUKA. Pelanggan datang setelah kamu punya hasil panen.',
+        reopened
+          ? 'Kios dibuka kembali! Pelanggan mulai berdatangan.'
+          : totalHarvest(s.progress) > 0
+            ? 'Kios BUKA! Pelanggan segera berdatangan.'
+            : 'Kios BUKA. Pelanggan datang setelah kamu punya hasil panen.',
         'success',
       );
-    } else s.pushToast('Kios TUTUP.', 'info');
+      return;
+    }
+    // Tutorial: menutup kios di langkah pilihan = "Tutup Kios Sekarang" → langsung ke langkah Tidur
+    if (t.active && t.step === 'KIOSK_CHOICE') {
+      s.pushToast('Kios ditutup — pelanggan baru tidak datang. Yuk masuk rumah & tidur untuk menutup hari lebih awal!', 'info');
+      get().tutorialEvent('kiosk_closed');
+      return;
+    }
+    // Fase bebas berkebun: berubah pikiran → tawarkan tidur sekarang atau tetap bebas sampai 19:00
+    if (t.active && t.freeFarm && isKioskHours(s.clockMinutes)) set({ tutorial: { ...t, freeFarmPrompt: true } });
+    s.pushToast('Kios ditutup — pelanggan baru tidak datang. Ketuk lagi untuk buka.', 'info');
+  },
+
+  tutorialKioskChoice: (choice) => {
+    const s = get();
+    const t = s.tutorial;
+    if (!t.active || t.step !== 'KIOSK_CHOICE') return;
+    if (choice === 'close') {
+      if (s.progress.kioskOpen) get().setKioskOpen(false);
+      else {
+        SoundEngine.play('kiosk');
+        s.pushToast('Kios sudah tutup. Yuk masuk rumah & tidur untuk menutup hari lebih awal!', 'info');
+        get().tutorialEvent('kiosk_closed');
+      }
+      return;
+    }
+    // "Lanjut Berkebun (sampai 19:00)": tutorial menghilang; kembali otomatis pukul 19:00 di langkah Tidur
+    set({
+      tutorial: { ...t, step: 'SLEEP_NEXT_DAY', freeFarm: true, freeFarmPrompt: false },
+      progress: { ...s.progress, seenFeatureGuides: { ...s.progress.seenFeatureGuides, [KIOSK_GUIDE_ID]: true } },
+    });
+    SoundEngine.play('pop');
+    s.pushToast('Selamat berkebun bebas! Pak Tani kembali pukul 19:00 untuk mengenalkan fitur Tidur.', 'success');
+  },
+
+  tutorialFreeFarmPrompt: (choice) => {
+    const t = get().tutorial;
+    if (!t.active || !t.freeFarm) return;
+    SoundEngine.play(choice === 'sleep' ? 'pop' : 'click');
+    set({ tutorial: choice === 'sleep' ? { ...t, freeFarm: false, freeFarmPrompt: false } : { ...t, freeFarmPrompt: false } });
   },
 
   openResearch: () => {

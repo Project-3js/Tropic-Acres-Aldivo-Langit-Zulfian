@@ -27,11 +27,11 @@ const SeedShopCard = ({ crop }: { crop: CropId }) => {
           <Flame size={11} /> Ramai Hari Ini
         </span>
       )}
-      <div className="flex items-center gap-2">
+      <div className="shop-card__head flex items-center gap-2">
         <CropIcon crop={crop} size={40} />
         <div className="min-w-0">
-          <p className="font-display text-lg leading-none text-wood">{def.name}</p>
-          <p className="text-[11px] font-extrabold text-[#8a5a33]">
+          <p className="shop-card__name font-display text-lg leading-none text-wood">{def.name}</p>
+          <p className="shop-card__meta text-[11px] font-extrabold text-[#8a5a33]">
             {def.category} · {def.growthSec} dtk · jual {def.sellPrice}/buah
           </p>
         </div>
@@ -42,7 +42,7 @@ const SeedShopCard = ({ crop }: { crop: CropId }) => {
           <Lock size={14} /> Terbuka di Lv. {def.unlockLevel}
         </p>
       ) : (
-        <div className="mt-1.5 flex items-center gap-1.5">
+        <div className="shop-card__buy mt-1.5 flex items-center gap-1.5">
           <span className="text-xs font-black">Punya {owned}</span>
           <button
             type="button"
@@ -67,11 +67,11 @@ export const SeedShopModal = () => {
   const close = useGameStore((s) => s.closeModal);
   const coins = useGameStore((s) => s.progress.coins);
   return (
-    <ModalShell open={open} onClose={() => close('seedShop')} title="Toko Benih Buah & Sayur" width="max-w-3xl" z={80} closeTarget="seedshop-close">
-      <p className="mb-2 text-sm font-extrabold text-[#8a5a33]">
+    <ModalShell open={open} onClose={() => close('seedShop')} title="Toko Benih Buah & Sayur" width="max-w-3xl" z={80} closeTarget="seedshop-close" cardClass="seedshop-modal">
+      <p className="shop-intro mb-2 text-sm font-extrabold text-[#8a5a33]">
         Bu Ningsih: “Benih segar, tumbuh subur! Yang berlencana 🔥 lagi dicari pasar.” · Koinmu: {coins.toLocaleString('id-ID')}
       </p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="seed-grid grid grid-cols-1 gap-2 sm:grid-cols-3">
         {CROP_ORDER.map((c) => (
           <SeedShopCard key={c} crop={c} />
         ))}
@@ -93,15 +93,15 @@ const UpgradeCard = ({ stat }: { stat: UpgradeStat }) => {
   return (
     <div className="upgrade-card">
       <div className="flex items-center justify-between">
-        <p className="font-display text-lg leading-none text-wood">{def.name}</p>
+        <p className="upgrade-card__name font-display text-lg leading-none text-wood">{def.name}</p>
         <span className="upgrade-stars" aria-label={`Lv. ${lv} dari 5`}>
           {[1, 2, 3, 4, 5].map((i) => (
             <Star key={i} size={14} fill={i <= lv ? '#FFC83D' : 'none'} strokeWidth={2.4} />
           ))}
         </span>
       </div>
-      <p className="text-xs font-extrabold text-[#8a5a33]">{def.description}</p>
-      <p className="mt-1 text-sm font-black">
+      <p className="upgrade-card__desc text-xs font-extrabold text-[#8a5a33]">{def.description}</p>
+      <p className="upgrade-card__lv mt-1 text-sm font-black">
         Lv. {lv}: {def.format(upgradeValue(stat, lv))}
         {!maxed && (
           <span className="text-[#2F7D2B]">
@@ -201,7 +201,7 @@ const BuildingTab = () => {
   const houseTier = useGameStore((s) => s.farm.houseTier);
   return (
     <>
-      <p className="mb-2 text-sm font-extrabold text-[#8a5a33]">
+      <p className="shop-intro mb-2 text-sm font-extrabold text-[#8a5a33]">
         Mas Joko: “Rumah & kios yang lebih bagus = keranjang lebih lega & dagangan lebih laku!” · Kapasitas keranjangmu: <b>{basketCapacity(level, houseTier)}</b>
       </p>
       <div className="grid gap-2 sm:grid-cols-2" data-guide-id="building-list">
@@ -223,28 +223,38 @@ export const UpgradeShopModal = () => {
     if (open) useGameStore.getState().setUiTab('shop', 'char');
   }, [open]);
   return (
-    <ModalShell open={open} onClose={() => close('upgradeShop')} title="Bengkel & Pelatihan Tani" width="max-w-2xl" z={80} closeTarget="upgradeshop-close">
-      <div className="modal-tabs" role="tablist" aria-label="Menu Bengkel">
-        <button type="button" role="tab" aria-selected={tab === 'char'} className={`modal-tab ${tab === 'char' ? 'modal-tab--on' : ''}`} onClick={() => setTab('char')} data-guide-id="shop-tab-char">
-          <UserRound size={15} /> Upgrade Karakter
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'building'}
-          className={`modal-tab ${tab === 'building' ? 'modal-tab--on' : ''}`}
-          onClick={() => setTab('building')}
-          data-tutorial-target="tab-building"
-          data-guide-id="shop-tab-building"
-        >
-          <Home size={15} /> Upgrade Bangunan
-        </button>
-      </div>
+    <ModalShell
+      open={open}
+      onClose={() => close('upgradeShop')}
+      title="Bengkel & Pelatihan Tani"
+      width="max-w-2xl"
+      z={80}
+      closeTarget="upgradeshop-close"
+      cardClass={`upgrade-modal upgrade-modal--${tab}`}
+      tabs={
+        <div className="modal-tabs" role="tablist" aria-label="Menu Bengkel">
+          <button type="button" role="tab" aria-selected={tab === 'char'} className={`modal-tab ${tab === 'char' ? 'modal-tab--on' : ''}`} onClick={() => setTab('char')} data-guide-id="shop-tab-char">
+            <UserRound size={15} /> Upgrade Karakter
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'building'}
+            className={`modal-tab ${tab === 'building' ? 'modal-tab--on' : ''}`}
+            onClick={() => setTab('building')}
+            data-tutorial-target="tab-building"
+            data-guide-id="shop-tab-building"
+          >
+            <Home size={15} /> Upgrade Bangunan
+          </button>
+        </div>
+      }
+    >
       {tab === 'building' ? (
         <BuildingTab />
       ) : (
         <>
-          <p className="mb-2 text-sm font-extrabold text-[#8a5a33]">
+          <p className="shop-intro mb-2 text-sm font-extrabold text-[#8a5a33]">
             Mas Joko: “Latih tenaga, rawat alat, panen makin cepat!” · Level Pemain: {level}
           </p>
           <div className="grid gap-2 sm:grid-cols-2" data-guide-id="upgrade-char-list">

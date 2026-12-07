@@ -33,6 +33,9 @@ export const GUIDE_IDS = [
   'highlight_online_visit',
   'highlight_first_golden_crop',
   'highlight_friend_visit_mail',
+  'highlight_kiosk_toggle',
+  'guide_expand_land',
+  'highlight_decor_farm_tools',
 ] as const;
 export type GuideId = (typeof GUIDE_IDS)[number];
 export const isGuideId = (v: unknown): v is GuideId => typeof v === 'string' && (GUIDE_IDS as readonly string[]).includes(v);
@@ -233,6 +236,35 @@ export const GUIDES: Record<GuideId, GuideMeta> = {
     unlockText: 'Hari ke-7',
     mail: { id: 'mail_market_', title: '', body: '' },
   },
+  guide_expand_land: {
+    id: 'guide_expand_land',
+    name: 'Perluas Lahan (Mode Dekor)',
+    emoji: '🌳',
+    kind: 'tutorial',
+    summary:
+      'Buka Mode Dekor → tab Kebun & Air → kartu Perluas Lahan untuk melebarkan pagar kebun (12×12 → 20×20 → 28×26 → 36×31), aman dari salah pencet saat berkebun.',
+    level: 0,
+    unlockText: 'Hari ke-2 / 300 Koin',
+  },
+  highlight_decor_farm_tools: {
+    id: 'highlight_decor_farm_tools',
+    name: 'Petak Tanah & Sprinkler Otomatis',
+    emoji: '🚿',
+    kind: 'highlight',
+    summary: 'Di Mode Dekor → Kebun & Air: tambah Petak Tanah untuk menanam lebih banyak & pasang Sprinkler Otomatis yang menyiram 8 petak di sekitarnya.',
+    level: 0,
+    unlockText: 'Mode Dekor / Hari ke-2',
+  },
+  highlight_kiosk_toggle: {
+    id: 'highlight_kiosk_toggle',
+    name: 'Buka / Tutup Kios',
+    emoji: '🏪',
+    kind: 'highlight',
+    summary:
+      'Ketuk lencana BUKA / TUTUP di jam Top Bar untuk membuka atau menutup kios kapan saja (06:00–19:00). Tutup lebih awal, lalu tidur untuk menyudahi hari lebih cepat.',
+    level: 0,
+    unlockText: 'Sejak awal',
+  },
   highlight_almanac_achievements: {
     id: 'highlight_almanac_achievements',
     name: 'Buku Panen & Pencapaian',
@@ -274,6 +306,8 @@ export const GUIDES: Record<GuideId, GuideMeta> = {
 
 /** urutan prioritas antrean (save lama berlevel tinggi: tampil satu per satu sesuai urutan ini) */
 export const GUIDE_ORDER: GuideId[] = [
+  // v1.14 — fitur dasar: diperkenalkan di Tutorial Utama, di sini hanya untuk "Lihat Petunjuk" (tidak pernah muncul otomatis)
+  'highlight_kiosk_toggle',
   'guide_char_upgrade',
   'highlight_online_visit',
   'highlight_almanac_achievements',
@@ -292,6 +326,9 @@ export const GUIDE_ORDER: GuideId[] = [
   'highlight_vip_customer',
   'highlight_first_golden_crop',
   'highlight_friend_visit_mail',
+  // v1.15 — Mode Dekor: Perluas Lahan & Petak Tanah + Sprinkler (normal, di belakang panduan yang sudah ada)
+  'guide_expand_land',
+  'highlight_decor_farm_tools',
 ];
 
 /** fitur yang tampil di "Panduan Fitur" (tanpa panduan lanjutan) */
@@ -320,5 +357,7 @@ export const deriveSeenGuides = (p: PlayerProgress, f: FarmData): Partial<Record
   mark(p.stats.goldenTotal > 0, 'highlight_first_golden_crop');
   mark(p.online.codeConfirmed, 'highlight_online_visit');
   mark(p.mail.some((m) => m.kind === 'visit' && m.read), 'highlight_friend_visit_mail');
+  mark(f.fenceLevel > 1, 'guide_expand_land');
+  mark(f.gridObjects.some((o) => o.type === 'sprinkler'), 'highlight_decor_farm_tools');
   return seen;
 };

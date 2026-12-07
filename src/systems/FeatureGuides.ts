@@ -4,6 +4,7 @@ import {
   DISTRICT_MOTOR,
   DISTRICT_PAKTANI,
   FARM_MOTOR,
+  FENCE_LEVELS,
   QUEUE_SLOTS,
   TOWN_MOTOR,
   TOWN_SHOPS,
@@ -74,6 +75,8 @@ export interface GuideView {
   dim: boolean;
   /** langkah berada di dalam modal → kartu ringkas */
   inModal: boolean;
+  /** v1.15 — tampilkan "Lewati" walau tombol utama "Mengerti" */
+  showSkip: boolean;
   stepNo: number;
   stepCount: number;
   tutorial: boolean;
@@ -94,6 +97,8 @@ interface StepDef {
   mail?: true;
   /** langkah lanjutan di kebun: dari peta lain → arahkan naik motor & pilih "Kebun" (juga di dalam menu motor) */
   farmFollow?: true;
+  /** v1.15 — langkah di dalam Mode Dekor (keluar Mode Dekor → mundur ke langkah pembukanya) */
+  decor?: true;
 }
 
 interface GuideDef {
@@ -116,6 +121,8 @@ interface GuideDef {
   steps: StepDef[];
   /** "Lihat Petunjuk": fitur sudah dipakai → putar panduan lanjutannya */
   replayAlt?: (s: S) => GuideId | null;
+  /** v1.15 — boleh mulai & tampil saat Mode Dekor (panduan Perluas Lahan / Petak Tanah & Sprinkler) */
+  decorOk?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -172,6 +179,7 @@ const snapOf = (s: S): Record<string, number> => ({
   eggs: s.progress.stats.harvested.telur,
   vip: vipWaiting(s) ? 1 : 0,
   gold: s.progress.stats.goldenTotal,
+  fence: s.farm.fenceLevel,
 });
 
 // ---------------------------------------------------------------------------
@@ -589,6 +597,106 @@ const DEFS: Record<GuideId, GuideDef> = {
       },
     ],
   },
+  // v1.15 — Mini-tutorial Perluas Lahan (pindah ke Mode Dekor → tab Kebun & Air)
+  guide_expand_land: {
+    // tutorial utama selesai & syarat perluasan pertama terpenuhi (kode: hanya koin) — atau mulai Hari ke-2
+    trigger: (s) =>
+      atFarm(s) && s.farm.fenceLevel === 1 && (s.progress.coins >= (FENCE_LEVELS[1].upgradeCost ?? Infinity) || s.progress.dayCount >= 2),
+    used: (s) => s.farm.fenceLevel > 1,
+    canStart: (s) => atFarm(s),
+    decorOk: true,
+    finish: (s, g) => s.expandConfirm || s.farm.fenceLevel > (g.snap.fence ?? 1),
+    replayAlt: () => null,
+    steps: [
+      {
+        view: (s) =>
+          s.location !== 'farm'
+            ? null
+            : {
+                title: 'Perluas Lahan',
+                emoji: '🌳',
+                text: 'Ingin kebun lebih luas? Buka Mode Dekor untuk memperluas batas pagar kebunmu!',
+                targets: ['hud-decor-btn'],
+                label: 'Mode Dekor',
+                primary: null,
+              },
+        done: (s) => s.mode === 'decor',
+      },
+      {
+        decor: true,
+        view: (s) =>
+          s.decor.tab !== 'garden'
+            ? { title: 'Perluas Lahan', text: 'Buka tab Kebun & Air dulu.', targets: ['decor-tab-farm'], label: 'Kebun & Air', primary: null }
+            : {
+                title: 'Perluas Lahan',
+                text: 'Ketuk Perluas Lahan di sini untuk melebarkan area kebunmu. Aman dari salah pencet saat berkebun!',
+                targets: ['decor-expand-land'],
+                label: 'Perluas Lahan',
+                primary: MENGERTI,
+                showSkip: true,
+              },
+      },
+    ],
+  },
+  // v1.15 — sorotan Petak Tanah & Sprinkler Otomatis di Mode Dekor
+  highlight_decor_farm_tools: {
+    trigger: (s) => atFarm(s) && (s.mode === 'decor' || s.progress.dayCount >= 2),
+    used: (s) => s.farm.gridObjects.some((o) => o.type === 'sprinkler'),
+    canStart: (s) => atFarm(s),
+    decorOk: true,
+    steps: [
+      {
+        view: (s) =>
+          s.location !== 'farm'
+            ? null
+            : {
+                title: 'Petak Tanah & Sprinkler',
+                emoji: '🚿',
+                text: 'Tahukah kamu? Di Mode Dekor kamu bisa menambah Petak Tanah baru dan memasang Sprinkler Otomatis!',
+                targets: ['hud-decor-btn'],
+                label: 'Mode Dekor',
+                primary: MENGERTI,
+                showSkip: true,
+              },
+        done: (s) => s.mode === 'decor',
+      },
+      {
+        decor: true,
+        view: (s) =>
+          s.decor.tab !== 'garden'
+            ? { title: 'Petak Tanah & Sprinkler', text: 'Buka tab Kebun & Air.', targets: ['decor-tab-farm'], label: 'Kebun & Air', primary: MENGERTI, showSkip: true }
+            : {
+                title: 'Petak Tanah & Sprinkler',
+                emoji: '🚿',
+                text: 'Pilih Petak Tanah untuk menambah tempat menanam, dan pasang Sprinkler Otomatis agar 8 petak di sekitarnya tersiram otomatis!',
+                targets: ['decor-item-plot'],
+                extra: ['decor-item-sprinkler'],
+                label: 'Petak Tanah',
+                primary: MENGERTI,
+                showSkip: true,
+              },
+      },
+    ],
+  },
+  // v1.14 — tombol BUKA/TUTUP kios di jam Top Bar (diperkenalkan di Tutorial Utama; di sini hanya putar ulang)
+  highlight_kiosk_toggle: {
+    trigger: () => false,
+    steps: [
+      {
+        view: (s) => ({
+          title: 'Tombol Buka / Tutup Kios',
+          emoji: '🏪',
+          text:
+            s.location === 'farm'
+              ? 'Ketuk BUKA / TUTUP di jam ini kapan saja (06:00–19:00) untuk membuka atau menutup kios. Tutup lebih awal kalau ingin langsung tidur & menyudahi hari!'
+              : 'Tombol BUKA / TUTUP di jam ini membuka atau menutup kios kebunmu (06:00–19:00). Pakai saat kamu berada di kebun.',
+          targets: ['hud-kiosk-toggle'],
+          label: 'Buka / Tutup',
+          primary: MENGERTI,
+        }),
+      },
+    ],
+  },
   highlight_almanac_achievements: {
     trigger: (s) => s.progress.dayCount >= 2 || achievementsClaimable(s.progress, s.farm) > 0,
     used: (s) => s.progress.achClaimed.length > 0,
@@ -761,11 +869,12 @@ const OTHER_MODALS: ModalId[] = [
   'workers',
 ];
 
-/** penghalang keras: panduan apa pun disembunyikan (antrean & langkah tetap berjalan) */
-const hardHidden = (s: S): boolean =>
+/** penghalang keras: panduan apa pun disembunyikan (antrean & langkah tetap berjalan).
+ *  v1.15: `decorOk` → Mode Dekor bukan penghalang (panduan Perluas Lahan / Petak Tanah & Sprinkler). */
+const hardHidden = (s: S, decorOk = false): boolean =>
   s.screen !== 'PLAYING' ||
   s.tutorial.active ||
-  s.mode !== 'play' ||
+  (s.mode !== 'play' && !(decorOk && s.mode === 'decor')) ||
   s.traveling ||
   s.travelOverlay ||
   s.sleeping ||
@@ -773,7 +882,7 @@ const hardHidden = (s: S): boolean =>
   s.levelUps.length > 0 ||
   s.workerTut !== 'off';
 /** kondisi global: panduan disembunyikan — banner momen live (Panen Emas, VIP) tetap boleh saat geser-tanam */
-const globallyHidden = (s: S, liveBanner = false): boolean => hardHidden(s) || (!liveBanner && s.plantGesture !== null);
+const globallyHidden = (s: S, liveBanner = false, decorOk = false): boolean => hardHidden(s, decorOk) || (!liveBanner && s.plantGesture !== null);
 
 const modalBlocks = (s: S, allowed?: ModalId): boolean => OTHER_MODALS.some((id) => id !== allowed && s.modals[id]);
 
@@ -792,6 +901,15 @@ const resolveStep = (def: GuideDef, s: S, g: G): number => {
       const nav = def.steps.findIndex((x) => x.nav === st.need);
       if (nav >= 0 && nav < step) {
         step = nav;
+        continue;
+      }
+    }
+    // v1.15: langkah Mode Dekor tetapi pemain sudah keluar Mode Dekor → kembali ke langkah "buka Mode Dekor"
+    if (st.decor && s.mode !== 'decor') {
+      let k = step - 1;
+      while (k >= 0 && def.steps[k].decor) k -= 1;
+      if (k >= 0) {
+        step = k;
         continue;
       }
     }
@@ -818,7 +936,7 @@ const firstStep = (def: GuideDef, s: S, replay: boolean, mailId: string | null):
 const buildView = (s: S, g: G): GuideView | null => {
   const def = DEFS[g.id];
   const st = def.steps[g.step];
-  if (!st || globallyHidden(s, !!def.liveBanner)) return null;
+  if (!st || globallyHidden(s, !!def.liveBanner, !!def.decorOk)) return null;
   if (modalBlocks(s, st.modal ?? (st.farmFollow ? 'fastTravel' : undefined))) return null;
   let part = st.view(s, g);
   // lanjutan di kebun & menu motor terbuka: dari peta lain tunjuk "Kebun"; di kebun sendiri sembunyikan
@@ -844,6 +962,7 @@ const buildView = (s: S, g: G): GuideView | null => {
     card: part.card ?? true,
     banner: part.banner ?? false,
     dim: part.dim ?? false,
+    showSkip: part.showSkip ?? false,
     inModal,
     stepNo: no,
     stepCount: counted,
@@ -862,6 +981,7 @@ const buildView = (s: S, g: G): GuideView | null => {
     v.card ? 1 : 0,
     v.banner ? 1 : 0,
     v.dim ? 1 : 0,
+    v.showSkip ? 1 : 0,
     inModal ? 1 : 0,
     w ? (w.pet ? 'pet' : `${w.x.toFixed(1)},${w.z.toFixed(1)}`) : '-',
   ].join('|');
@@ -1030,7 +1150,7 @@ const activate = (id: GuideId, replay: boolean) => {
 /** bisa mulai tampil sekarang? (masih relevan & langkah awalnya tidak terhalang modal lain) */
 const startable = (id: GuideId, s: S): boolean => {
   const def = DEFS[id];
-  if (globallyHidden(s, !!def.liveBanner)) return false;
+  if (globallyHidden(s, !!def.liveBanner, !!def.decorOk)) return false;
   if (def.transient && !def.trigger(s)) return false;
   if (def.canStart && !def.canStart(s)) return false;
   const resume = suspended.get(id);
@@ -1160,7 +1280,8 @@ const processQueue = (now: number) => {
     return;
   }
   // penghalang keras (motor, tidur, rekap, naik level, mode lain…) → tunggu; mulai hitung saat selesai
-  if (hardHidden(cur)) {
+  // (Mode Dekor tidak dihitung di sini: panduan biasa tetap tertahan lewat `startable`, panduan dekor boleh mulai)
+  if (hardHidden(cur, true)) {
     clearSince = 0;
     return;
   }
