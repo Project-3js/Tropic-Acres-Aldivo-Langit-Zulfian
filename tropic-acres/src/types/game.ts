@@ -554,6 +554,21 @@ export interface Toast {
   tone: ToastTone;
 }
 
+/**
+ * v1.17 — banner pengingat berdurasi panjang (default 8 detik) di bawah Top Bar.
+ * Terpisah dari toast biasa → tidak pernah tertimpa toast baru; bisa ditutup manual lewat ×.
+ *  • 'tour' : "Langsung Praktik" (pengenalan tombol Tahap 1 dilewati)
+ *  • 'all'  : "Lewati Semua" (seluruh tutorial dilewati)
+ */
+export type ReminderKind = 'tour' | 'all';
+export interface ReminderBanner {
+  id: string;
+  kind: ReminderKind;
+  durationMs: number;
+  /** Date.now() saat banner berakhir (bilah waktu tetap akurat bila banner sempat tertutup modal) */
+  until: number;
+}
+
 export type ModalId =
   | 'featureGuides'
   | 'settings'

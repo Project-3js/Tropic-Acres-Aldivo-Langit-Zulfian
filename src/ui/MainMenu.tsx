@@ -164,7 +164,7 @@ export const MainMenu = () => {
             </WoodButton>
           </div>
         </motion.nav>
-        <p className="menu-footnote">Disimpan otomatis di perangkat ini · v1.15</p>
+        <p className="menu-footnote">Disimpan otomatis di perangkat ini · v1.17</p>
       </div>
       <FullscreenToggle className="fullscreen-toggle--menu" />
       <NewGameModal />

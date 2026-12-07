@@ -183,7 +183,7 @@ export class GridOccupancy {
 
     // Dekorasi yang menghalangi
     for (const o of input.objects) {
-      if (DECOR_ITEMS[o.type].blocksMovement) set(o.x, o.z, CELL_BLOCKED);
+      if (DECOR_ITEMS[o.type]?.blocksMovement) set(o.x, o.z, CELL_BLOCKED);
     }
 
     this.version += 1;

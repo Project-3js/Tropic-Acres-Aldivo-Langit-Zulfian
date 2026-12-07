@@ -621,3 +621,38 @@ Semua perubahan tata letak hanya berlaku di `@media (max-height: 520px)` (HP lan
   - Kode offline lama (`TA1…`) dan snapshot kebun online yang masih berisi Saluran Air dimuat aman lewat `sanitizeFarm` yang sama, tanpa error.
   - Kebun yang dikunjungi tidak memberi koin.
 - **Pengaman tambahan:** renderer dekor, peta okupansi grid, serta harga jual dan pengembalian dekor kini memakai pencarian yang aman (`?.` / lewati id yang tidak dikenal). `getDecorGeometry` mengembalikan geometri kosong alih-alih crash.
+
+## Versi 1.17 — Tutorial 2 Tahap: "Langsung Praktik" & "Lewati Semua" + Banner Pengingat 8 Detik
+
+### Tutorial awal dibagi 2 tahap tegas
+- **Tahap 1 — Kenalan Tombol (7 langkah):** Info kebun/level/jam, Koin·Air·Keranjang, Surat & Tugas, Riset Pasar, Mode Main·Dekor·Kunjungi, Kamera·Jeda·Layar Penuh, Gerak·Benih·Aksi.
+  - Kartu di tengah layar berlabel *"Tahap 1 · Kenalan Tombol · 1/7"* dengan 7 titik progres.
+  - Tombol skip kini bertuliskan **Langsung Praktik »** (hijau, sekunder) menggantikan *"Lewati Tutorial"*. Tombol **Lanjut** tetap ada.
+- **Tahap 2 — Praktik (11 langkah):** gerak → buka surat & terima tugas → Riset Pasar → naik motor ke Pasar Kota → beli benih → pulang → tanam → ambil air & siram → panen & jual → tombol Buka/Tutup kios → tidur.
+  - Balon Pak Tani berlabel *"Tahap 2 · Praktik · 1/11"* dengan 11 titik progres.
+  - Tombol sekunder kecil **Lewati Semua** (abu-cokelat transparan, tidak mencolok) ada di balon, kartu pilihan kios, dan kartu tawaran tidur.
+
+### "Langsung Praktik" (Tahap 1)
+- Sisa pengenalan tombol dilewati dan tutorial **langsung lanjut ke langkah praktik pertama** (Gerak), bukan menghilang. Jarak tempuh dihitung dari nol.
+- Tahap 1 tidak memberi item, modal, atau kontrol khusus (joystick sudah aktif sejak awal), sehingga tidak ada state yang terlewat atau soft-lock.
+- Muncul banner pengingat 8 detik: *"Pengenalan tombol dilewati. Kamu bisa membaca panduan lengkap kapan saja di **Menu Jeda (⏸)**."*
+
+### "Lewati Semua" (Tahap 2)
+- Tutorial ditandai selesai seperti sebelumnya, lalu muncul banner 8 detik: *"Tutorial dilewati. Panduan lengkap & cara bermain bisa dibuka kapan saja di **Menu Jeda (⏸)**."*
+- **Antrean Panduan Fitur** menunggu selama banner tampil (tidak menumpuk), lalu otomatis lanjut setelah banner hilang atau ditutup.
+
+### Banner pengingat 8 detik
+- **Terpisah dari toast biasa** (`reminder` di store), jadi tidak pernah tertimpa. Toast baru otomatis digeser tepat di bawah banner.
+- `pushToast` kini menerima `durationMs` opsional (default 3 detik).
+- **Tidak memblokir gameplay** (`pointer-events: none`): pemain tetap bisa berjalan dan praktik sambil membaca.
+  - Tombol **×** mungil (24–26px) menutup banner lebih cepat.
+  - Membuka Menu Jeda juga menutupnya.
+  - Bilah waktu tipis di dasar banner menunjukkan sisa durasi.
+- Ikon info biru dan chip ⏸ mini yang mirip tombol Jeda asli. Teks maks. 2 baris tanpa elipsis.
+- Posisi di bawah Top Bar, di kanan balon Tahap 2 (atas ≥ 52, kanan ≥ 68), mengikuti aturan penghindar toast (menyingkir dari kartu Panduan).
+  - Bila celahnya terlalu sempit untuk 2 baris (HP < ±800px atau font perangkat lebar; diukur sekali, bukan per frame), banner pindah ke **tengah-bawah** di antara joystick dan tombol Benih/Aksi.
+  - Disembunyikan sementara saat modal, perjalanan motor, tidur, atau popover Level/Cuaca terbuka.
+- **Tombol Jeda (⏸) berdenyut lembut ±3,5 detik:** cincin emas (transform/opacity) dan border keemasan, tanpa setState per frame.
+
+### Zona aman balon tutorial (HP landscape)
+- Balon Pak Tani (Tahap 2 dan mini-tutorial Distrik) pindah ke **atas 52px · kiri 64px** dengan lebar ≤ 288px, sehingga tidak menempel ke tombol Surat/Tugas.

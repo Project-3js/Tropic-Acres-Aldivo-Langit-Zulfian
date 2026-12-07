@@ -357,7 +357,6 @@ export const DECOR_ITEMS: Record<DecorItemId, DecorDef> = {
   },
   soil: { id: 'soil', name: 'Petak Tanah', tab: 'garden', price: 15, blocksMovement: false, description: 'Lahan siap tanam' },
   sprinkler: { id: 'sprinkler', name: 'Sprinkler Otomatis', tab: 'garden', price: 180, blocksMovement: true, description: 'Menyiram 8 petak di sekitarnya tiap 4 detik' },
-  pipe: { id: 'pipe', name: 'Saluran Air', tab: 'garden', price: 25, blocksMovement: false, description: 'Parit kecil berair jernih' },
   path_wood: { id: 'path_wood', name: 'Jalan Setapak Kayu', tab: 'decor', price: 10, blocksMovement: false, description: 'Papan kayu hangat' },
   path_stone: { id: 'path_stone', name: 'Jalan Batu', tab: 'decor', price: 15, blocksMovement: false, description: 'Batu pijakan alami' },
   bamboo_fence: { id: 'bamboo_fence', name: 'Pagar Bambu', tab: 'decor', price: 15, blocksMovement: true, description: 'Sekat bambu khas desa' },
@@ -368,8 +367,17 @@ export const DECOR_ITEMS: Record<DecorItemId, DecorDef> = {
   coconut_cart: { id: 'coconut_cart', name: 'Gerobak Kelapa', tab: 'decor', price: 120, blocksMovement: true, description: 'Gerobak es kelapa muda' },
 };
 
+/**
+ * v1.16 — dekorasi yang sudah DIHAPUS dari game (id lama → koin dikembalikan per buah).
+ * Objek bertipe ini di save lokal / kode offline TA1 / snapshot online / kebun NPC dibuang saat dimuat
+ * (sanitizeFarm hanya menerima id yang ada di DECOR_ITEMS), dan save pemain mendapat refund harga belinya.
+ */
+export const REMOVED_DECOR_REFUND: Readonly<Record<string, number>> = {
+  pipe: 25, // "Saluran Air" (v1.0–v1.15)
+};
+
 export const DECOR_ORDER: Record<'garden' | 'decor', DecorItemId[]> = {
-  garden: ['soil', 'sprinkler', 'pipe'],
+  garden: ['soil', 'sprinkler'],
   decor: ['path_wood', 'path_stone', 'bamboo_fence', 'lantern', 'bench', 'mini_pond', 'fruit_rack', 'coconut_cart', 'trophy_gold', 'golden_statue', 'mini_fountain'],
 };
 
@@ -876,9 +884,10 @@ export const COMMUNITY_PRESETS: PresetBuilder[] = [
       put('bench', 11, 28);
       put('lantern', 21, 13);
       put('lantern', 19, 21);
-      put('pipe', 13, 25, { rot: 1 });
-      put('pipe', 13, 26, { rot: 1 });
-      put('pipe', 13, 27, { rot: 1 });
+      // v1.16: bekas Saluran Air (dihapus dari game) → jalan batu
+      put('path_stone', 13, 25, { rot: 1 });
+      put('path_stone', 13, 26, { rot: 1 });
+      put('path_stone', 13, 27, { rot: 1 });
     },
   },
   {

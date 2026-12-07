@@ -169,6 +169,8 @@ import type {
   Screen,
   Toast,
   ToastTone,
+  ReminderBanner,
+  ReminderKind,
   TutorialEvent,
   TutorialState,
   TutorialStep,
@@ -245,6 +247,8 @@ export interface GameStore {
   researchSeenDay: number;
   decor: DecorUIState;
   toasts: Toast[];
+  /** v1.17 — banner pengingat 8 detik (Langsung Praktik / Lewati Semua) */
+  reminder: ReminderBanner | null;
   floatingTexts: FloatingText[];
 
   // --- meta / menu
@@ -382,11 +386,18 @@ export interface GameStore {
   /** tombol "Lanjut" pada tur tombol HUD */
   tutorialNext: () => void;
   claimTutorialReward: () => void;
+  /** v1.17 — "Lewati Semua" (Tahap 2): akhiri seluruh tutorial + banner pengingat 8 detik */
   skipTutorial: () => void;
+  /** v1.17 — "Langsung Praktik" (Tahap 1): lewati pengenalan tombol → langkah pertama praktik (MOVE) */
+  skipTutorialTour: () => void;
   restartTutorial: () => void;
 
   // --- notifikasi
-  pushToast: (text: string, tone?: ToastTone) => void;
+  /** durationMs opsional (default 3 detik) */
+  pushToast: (text: string, tone?: ToastTone, durationMs?: number) => void;
+  /** v1.17 — banner pengingat di bawah Top Bar (default 8.000 ms), tidak tertimpa toast biasa */
+  showReminder: (kind: ReminderKind, durationMs?: number) => void;
+  dismissReminder: () => void;
   addFloatingText: (text: string, x: number, z: number, color?: string, y?: number) => void;
 }
 
@@ -414,8 +425,12 @@ export const TUTORIAL_ORDER: TutorialStep[] = [
   'SLEEP_NEXT_DAY',
   'FINISH_GUIDE',
 ];
-/** Langkah tur HUD: maju dengan tombol "Lanjut" */
+/** Tahap 1 — Pengenalan Tombol & UI: maju dengan tombol "Lanjut", dilewati dengan "Langsung Praktik" */
 export const TOUR_STEPS: TutorialStep[] = ['TOUR_INFO', 'TOUR_RESOURCES', 'TOUR_MAIL_QUEST', 'TOUR_RESEARCH', 'TOUR_MODES', 'TOUR_CAMERA', 'TOUR_CONTROLS'];
+/** Tahap 2 — Praktik Gameplay (gerak → surat & riset → motor & beli benih → tanam → siram → panen & jual → buka/tutup kios → tidur) */
+export const PRACTICE_STEPS: TutorialStep[] = TUTORIAL_ORDER.filter((st) => !TOUR_STEPS.includes(st) && st !== 'FINISH_GUIDE');
+/** v1.17 — durasi banner pengingat (Langsung Praktik / Lewati Semua) */
+export const REMINDER_MS = 8000;
 const TUTORIAL_EVENT_FOR: Partial<Record<TutorialStep, TutorialEvent>> = {
   TOUR_INFO: 'tour_next',
   TOUR_RESOURCES: 'tour_next',
@@ -1073,6 +1088,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   researchSeenDay: 0,
   decor: { tab: 'garden', selectedItem: null, rotation: 0, erase: false },
   toasts: [],
+  reminder: null,
   floatingTexts: [],
 
   // ==========================================================================
@@ -1106,6 +1122,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     set({
       farm,
       progress,
+      reminder: null,
       tutorial: freshTutorial(true),
       location: 'farm',
       clockMinutes: DAY_START,
@@ -1222,6 +1239,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     teleportPlayer(PLAYER_SPAWN_HOME.x, PLAYER_SPAWN_HOME.z);
     set({
       screen: 'MAIN_MENU',
+      reminder: null,
       mode: 'play',
       location: 'farm',
       traveling: false,
@@ -2611,9 +2629,23 @@ export const useGameStore = create<GameStore>()((set, get) => ({
 
   skipTutorial: () => {
     const s = get();
-    set({ tutorial: freshTutorial(false), progress: { ...s.progress, tutorialCompleted: true } });
+    if (!s.tutorial.active) return;
+    // tutorial ditandai selesai seperti biasa → sutradara Panduan Fitur melanjutkan antreannya sendiri
+    set({ tutorial: freshTutorial(false), progress: { ...s.progress, tutorialCompleted: true }, toasts: [] });
     SoundEngine.play('click');
-    s.pushToast('Tutorial dilewati. Kamu bisa mengulanginya dari menu Jeda.', 'info');
+    get().showReminder('all');
+  },
+
+  skipTutorialTour: () => {
+    const s = get();
+    const t = s.tutorial;
+    if (!t.active || !TOUR_STEPS.includes(t.step)) return;
+    // Tahap 1 tidak memberi item/modal apa pun & kontrol gerak sudah aktif sejak awal →
+    // cukup lompat ke langkah pertama Tahap 2 (jarak tempuh dihitung dari nol, seperti setelah "Lanjut" terakhir)
+    playerRuntime.traveled = 0;
+    set({ tutorial: { ...t, step: 'MOVE', freeFarm: false, freeFarmPrompt: false }, toasts: [] });
+    SoundEngine.play('pop');
+    get().showReminder('tour');
   },
 
   restartTutorial: () => {
@@ -2636,6 +2668,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       farm,
       progress: { ...s.progress, coins: Math.max(40, s.progress.coins) },
       tutorial: freshTutorial(true),
+      reminder: null,
       mode: 'play',
       modals: closedModals(),
     });
@@ -3549,12 +3582,25 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   // ==========================================================================
   // Notifikasi
   // ==========================================================================
-  pushToast: (text, tone = 'info') => {
+  pushToast: (text, tone = 'info', durationMs = 3000) => {
     toastTimer += 1;
     const id = `t${toastTimer}`;
     // Satu pill saja: toast baru menggantikan yang lama agar tidak menumpuk di atas kartu/tutorial
     set({ toasts: [{ id, text, tone }] });
-    window.setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3000);
+    window.setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), Math.max(800, durationMs));
+  },
+
+  showReminder: (kind, durationMs = REMINDER_MS) => {
+    toastTimer += 1;
+    const id = `r${toastTimer}`;
+    set({ reminder: { id, kind, durationMs, until: Date.now() + durationMs } });
+    window.setTimeout(() => {
+      if (get().reminder?.id === id) set({ reminder: null });
+    }, durationMs);
+  },
+
+  dismissReminder: () => {
+    if (get().reminder) set({ reminder: null });
   },
 
   addFloatingText: (text, x, z, color = '#7C4A21', y = 1.5) => {

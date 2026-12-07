@@ -659,17 +659,6 @@ const DECOR_BUILDERS: Record<DecorItemId, () => DecorGeometrySet> = {
     ]),
     extraKind: 'sprinkler_head',
   }),
-  pipe: () => ({
-    base: mergeParts([
-      P(box(1.0, 0.12, 0.16), '#9A9A94', [0, 0.06, -0.3]),
-      P(box(1.0, 0.12, 0.16), '#9A9A94', [0, 0.06, 0.3]),
-      P(box(1.0, 0.04, 0.5), '#6B4E37', [0, 0.02, 0]),
-      P(dodec(0.07), '#B5B5AE', [0.3, 0.14, -0.32], undefined, [1, 0.6, 1]),
-      P(dodec(0.06), '#B5B5AE', [-0.25, 0.14, 0.31], undefined, [1, 0.6, 1]),
-    ]),
-    extra: mergeParts([P(box(1.0, 0.03, 0.44), '#FFFFFF', [0, 0.07, 0])]),
-    extraKind: 'water',
-  }),
   path_wood: () => ({
     base: mergeParts([
       P(box(0.96, 0.05, 0.28), '#B07A45', [0, 0.025, -0.32]),
@@ -879,10 +868,14 @@ const DECOR_BUILDERS: Record<DecorItemId, () => DecorGeometrySet> = {
 };
 
 const decorCache = new Map<DecorItemId, DecorGeometrySet>();
+const EMPTY_DECOR: DecorGeometrySet = { base: new THREE.BufferGeometry() };
 export const getDecorGeometry = (id: DecorItemId): DecorGeometrySet => {
   const hit = decorCache.get(id);
   if (hit) return hit;
-  const set = DECOR_BUILDERS[id]();
+  // v1.16: id yang sudah dihapus (mis. Saluran Air) tidak pernah membuat render crash
+  const build = DECOR_BUILDERS[id];
+  if (!build) return EMPTY_DECOR;
+  const set = build();
   decorCache.set(id, set);
   return set;
 };

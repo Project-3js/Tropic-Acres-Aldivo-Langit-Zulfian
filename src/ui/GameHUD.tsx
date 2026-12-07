@@ -20,6 +20,7 @@ import {
   Sparkles,
   HeartHandshake,
   Heart,
+  Info,
   Home,
   Hourglass,
   Map as MapIcon,
@@ -62,11 +63,11 @@ import {
 import type { FertilizerKind } from '../types/game';
 import { cropProgress, secondsLeft } from '../systems/CropMath';
 import { objectMapOf } from '../systems/FarmIndex';
-import { kioskIsOpen, tutorialHidden, useGameStore } from '../store/useGameStore';
+import { bigModalOpen, kioskIsOpen, tutorialHidden, useGameStore } from '../store/useGameStore';
 import { registerHoldRing, startWaterHold, stopWaterHold } from '../systems/Gestures';
 import { cameraRuntime, emitParticles, envRuntime, focusOnPlayer, holdRuntime, inputRuntime, playActionAnim } from '../systems/runtime';
 import { SoundEngine } from '../systems/SoundEngine';
-import type { CropId, InteractionKind, TutorialStep } from '../types/game';
+import type { CropId, InteractionKind, ReminderKind, TutorialStep } from '../types/game';
 import { CoinIcon, DropIcon } from './CropIcon';
 import { DecorPanel } from './DecorPanel';
 import { DISTRICT_OPEN_LEVEL, DISTRICT_UNLOCK_LEVEL, HARVESTER_UNLOCK_LEVEL } from '../data/workers';
@@ -1331,10 +1332,129 @@ const ChatBubble = () => {
 // ----------------------------------------------------------------------------
 // Toast & petunjuk orientasi (dipakai juga di Main Menu)
 // ----------------------------------------------------------------------------
+// v1.17 — banner pengingat 8 detik (Langsung Praktik / Lewati Semua)
+const REMINDER_COPY: Record<ReminderKind, { lead: string; rest: string; label: string }> = {
+  tour: {
+    lead: 'Pengenalan tombol dilewati.',
+    rest: 'Kamu bisa membaca panduan lengkap kapan saja di',
+    label: 'Pengenalan tombol dilewati. Kamu bisa membaca panduan lengkap kapan saja di Menu Jeda.',
+  },
+  all: {
+    lead: 'Tutorial dilewati.',
+    rest: 'Panduan lengkap & cara bermain bisa dibuka kapan saja di',
+    label: 'Tutorial dilewati. Panduan lengkap & cara bermain bisa dibuka kapan saja di Menu Jeda.',
+  },
+};
+const PAUSE_PULSE_MS = 3600;
+
+/**
+ * Banner pengingat di bawah Top Bar — anak `.toast-layer` sehingga ikut aturan penghindar yang sama
+ * (di kanan balon tutorial, menyingkir dari kartu Panduan). Tidak memblokir gameplay (pointer-events: none
+ * kecuali tombol ×), tidak tertimpa toast biasa (toast digeser ke bawah banner lewat --reminder-h).
+ * Tombol Jeda di Top Bar berdenyut lembut ±3,5 detik (animasi CSS, tanpa setState per frame).
+ */
+const ReminderBannerView = () => {
+  const reminder = useGameStore((s) => s.reminder);
+  const visible = useGameStore(
+    (s) => s.reminder !== null && s.screen === 'PLAYING' && !s.traveling && !s.travelOverlay && !s.sleeping && s.recap === null && s.levelUps.length === 0 && !bigModalOpen(s),
+  );
+  const pauseOpen = useGameStore((s) => s.modals.pause);
+  const dismiss = useGameStore((s) => s.dismissReminder);
+  const ref = useRef<HTMLDivElement>(null);
+  const id = reminder?.id ?? null;
+  // tombol Jeda berdenyut sebentar setiap kali pengingat baru muncul
+  useEffect(() => {
+    if (!id) return undefined;
+    const root = document.documentElement;
+    root.dataset.pausePulse = '1';
+    const t = window.setTimeout(() => delete root.dataset.pausePulse, PAUSE_PULSE_MS);
+    return () => {
+      window.clearTimeout(t);
+      delete root.dataset.pausePulse;
+    };
+  }, [id]);
+  // pemain membuka Menu Jeda (sesuai saran banner) → pengingat sudah tersampaikan
+  useEffect(() => {
+    if (pauseOpen) dismiss();
+  }, [pauseOpen, dismiss]);
+  // tinggi banner → toast biasa digeser tepat di bawahnya (tidak menumpuk / menimpa)
+  const shown = visible && id !== null;
+  useEffect(() => {
+    const root = document.documentElement;
+    const el = ref.current;
+    if (!shown || !el) {
+      delete root.dataset.reminder;
+      return undefined;
+    }
+    // maks. 2 baris: bila celah di kanan balon tutorial terlalu sempit (HP kecil / font perangkat lebar),
+    // banner dipindah ke tengah-bawah (data-reminder-low). Diukur saat tampil & saat ukurannya berubah saja.
+    const apply = () => {
+      const text = el.querySelector<HTMLElement>('.reminder-banner__text');
+      if (text) {
+        const lh = parseFloat(getComputedStyle(text).lineHeight) || 14;
+        const lines = Math.round(text.offsetHeight / lh);
+        if (!root.dataset.reminderLow && lines > 2 && root.dataset.tutBubble) root.dataset.reminderLow = '1';
+        else if (root.dataset.reminderLow && !root.dataset.tutBubble) delete root.dataset.reminderLow;
+      }
+      root.style.setProperty('--reminder-h', `${Math.ceil(el.offsetHeight)}px`);
+    };
+    const onResize = () => {
+      delete root.dataset.reminderLow;
+      apply();
+    };
+    apply();
+    root.dataset.reminder = '1';
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(apply) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', onResize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', onResize);
+      delete root.dataset.reminder;
+      delete root.dataset.reminderLow;
+    };
+  }, [shown, id]);
+  if (!shown || !reminder) return null;
+  const copy = REMINDER_COPY[reminder.kind];
+  // sisa durasi (banner bisa sempat disembunyikan modal) → bilah waktu mulai dari sisa yang benar
+  const left = Math.max(0, reminder.until - Date.now());
+  const frac = Math.min(1, left / reminder.durationMs);
+  return (
+    <div
+      ref={ref}
+      key={reminder.id}
+      className={`reminder-banner reminder-banner--${reminder.kind}`}
+      role="status"
+      aria-label={copy.label}
+      data-reminder-kind={reminder.kind}
+    >
+      <span className="reminder-banner__icon" aria-hidden="true">
+        <Info size={14} strokeWidth={3} />
+      </span>
+      <p className="reminder-banner__text">
+        <b>{copy.lead}</b> {copy.rest}{' '}
+        <b className="reminder-banner__where">
+          Menu Jeda (
+          <span className="reminder-banner__pause" aria-hidden="true">
+            <Pause size={9} fill="currentColor" strokeWidth={2.5} />
+          </span>
+          )
+        </b>
+        .
+      </p>
+      <button type="button" className="reminder-banner__close" onClick={dismiss} aria-label="Tutup pengingat" title="Tutup" data-reminder-close="1">
+        <X size={14} strokeWidth={3.2} />
+      </button>
+      <span className="reminder-banner__timer" aria-hidden="true" style={{ animationDuration: `${Math.round(left)}ms`, ['--rem-start' as string]: frac.toFixed(3) }} />
+    </div>
+  );
+};
+
 export const ToastLayer = () => {
   const toasts = useGameStore((s) => s.toasts);
   return (
     <div className="toast-layer" aria-live="polite">
+      <ReminderBannerView />
       <AnimatePresence initial={false}>
         {toasts.map((t) => (
           <motion.div

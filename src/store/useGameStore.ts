@@ -169,6 +169,8 @@ import type {
   Screen,
   Toast,
   ToastTone,
+  ReminderBanner,
+  ReminderKind,
   TutorialEvent,
   TutorialState,
   TutorialStep,
@@ -245,6 +247,8 @@ export interface GameStore {
   researchSeenDay: number;
   decor: DecorUIState;
   toasts: Toast[];
+  /** v1.17 — banner pengingat 8 detik (Langsung Praktik / Lewati Semua) */
+  reminder: ReminderBanner | null;
   floatingTexts: FloatingText[];
 
   // --- meta / menu
@@ -382,11 +386,18 @@ export interface GameStore {
   /** tombol "Lanjut" pada tur tombol HUD */
   tutorialNext: () => void;
   claimTutorialReward: () => void;
+  /** v1.17 — "Lewati Semua" (Tahap 2): akhiri seluruh tutorial + banner pengingat 8 detik */
   skipTutorial: () => void;
+  /** v1.17 — "Langsung Praktik" (Tahap 1): lewati pengenalan tombol → langkah pertama praktik (MOVE) */
+  skipTutorialTour: () => void;
   restartTutorial: () => void;
 
   // --- notifikasi
-  pushToast: (text: string, tone?: ToastTone) => void;
+  /** durationMs opsional (default 3 detik) */
+  pushToast: (text: string, tone?: ToastTone, durationMs?: number) => void;
+  /** v1.17 — banner pengingat di bawah Top Bar (default 8.000 ms), tidak tertimpa toast biasa */
+  showReminder: (kind: ReminderKind, durationMs?: number) => void;
+  dismissReminder: () => void;
   addFloatingText: (text: string, x: number, z: number, color?: string, y?: number) => void;
 }
 
@@ -414,8 +425,12 @@ export const TUTORIAL_ORDER: TutorialStep[] = [
   'SLEEP_NEXT_DAY',
   'FINISH_GUIDE',
 ];
-/** Langkah tur HUD: maju dengan tombol "Lanjut" */
+/** Tahap 1 — Pengenalan Tombol & UI: maju dengan tombol "Lanjut", dilewati dengan "Langsung Praktik" */
 export const TOUR_STEPS: TutorialStep[] = ['TOUR_INFO', 'TOUR_RESOURCES', 'TOUR_MAIL_QUEST', 'TOUR_RESEARCH', 'TOUR_MODES', 'TOUR_CAMERA', 'TOUR_CONTROLS'];
+/** Tahap 2 — Praktik Gameplay (gerak → surat & riset → motor & beli benih → tanam → siram → panen & jual → buka/tutup kios → tidur) */
+export const PRACTICE_STEPS: TutorialStep[] = TUTORIAL_ORDER.filter((st) => !TOUR_STEPS.includes(st) && st !== 'FINISH_GUIDE');
+/** v1.17 — durasi banner pengingat (Langsung Praktik / Lewati Semua) */
+export const REMINDER_MS = 8000;
 const TUTORIAL_EVENT_FOR: Partial<Record<TutorialStep, TutorialEvent>> = {
   TOUR_INFO: 'tour_next',
   TOUR_RESOURCES: 'tour_next',
@@ -1073,6 +1088,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   researchSeenDay: 0,
   decor: { tab: 'garden', selectedItem: null, rotation: 0, erase: false },
   toasts: [],
+  reminder: null,
   floatingTexts: [],
 
   // ==========================================================================
@@ -1106,6 +1122,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     set({
       farm,
       progress,
+      reminder: null,
       tutorial: freshTutorial(true),
       location: 'farm',
       clockMinutes: DAY_START,
@@ -1164,6 +1181,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     if (progress.guideVersion < 1) progress = { ...progress, seenFeatureGuides: { ...deriveSeenGuides(progress, save.farm), ...progress.seenFeatureGuides }, guideVersion: 1 };
     // v1.12: kurva EXP baru → posisi EXP di dalam level dipetakan proporsional (level TIDAK pernah turun)
     progress = migrateExpCurve(progress);
+    // v1.16: "Saluran Air" dihapus dari game → objeknya sudah dibuang saat dimuat; harga belinya dikembalikan
+    const refund = save.legacyRefund;
+    if (refund && refund.coins > 0) progress = { ...progress, coins: progress.coins + refund.coins };
     set({
       farm: save.farm,
       progress,
@@ -1195,6 +1215,13 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       featureGuideQueue: [],
     });
     get().pushToast(`Selamat datang kembali di ${save.farm.farmName}!`, 'success');
+    if (refund && refund.count > 0) {
+      // simpan segera agar kebun tanpa Saluran Air & koin pengembalian tercatat (tidak dikembalikan dua kali)
+      void get().saveNow(true);
+      window.setTimeout(() => {
+        get().pushToast(`Saluran Air sudah dihapus dari game — ${refund.count} buah di kebunmu dikembalikan jadi +${refund.coins} Koin.`, 'info');
+      }, 3100);
+    }
     // v1.8: batas level kini Lv. 8 → save lama yang EXP-nya sudah cukup langsung naik (dengan hadiah)
     if (applyPendingLevelUps(get, set).length > 0) SoundEngine.play('levelup');
     // Save lama Lv. 5+/7+ yang belum menerima surat undangan → kirim sekarang
@@ -1212,6 +1239,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     teleportPlayer(PLAYER_SPAWN_HOME.x, PLAYER_SPAWN_HOME.z);
     set({
       screen: 'MAIN_MENU',
+      reminder: null,
       mode: 'play',
       location: 'farm',
       traveling: false,
@@ -2144,14 +2172,14 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       SoundEngine.play('error');
       return;
     }
-    const refund = Math.floor(DECOR_ITEMS[obj.type].price * 0.5);
+    const refund = Math.floor((DECOR_ITEMS[obj.type]?.price ?? 0) * 0.5);
     set({
       farm: replaceObject(s.farm, idx, () => null),
       progress: { ...s.progress, coins: s.progress.coins + refund },
     });
     emitParticles('dust', x + 0.5, 0.3, z + 0.5, 12, 0.4);
     SoundEngine.play('pop');
-    get().addFloatingText(DECOR_ITEMS[obj.type].exclusive ? 'Disimpan ke Mode Dekor' : `+${refund} Koin (50%)`, x + 0.5, z + 0.5, '#E0A100', 1.2);
+    get().addFloatingText(DECOR_ITEMS[obj.type]?.exclusive ? 'Disimpan ke Mode Dekor' : `+${refund} Koin (50%)`, x + 0.5, z + 0.5, '#E0A100', 1.2);
   },
 
   setCanopyColor: (hex) => {
@@ -2601,9 +2629,23 @@ export const useGameStore = create<GameStore>()((set, get) => ({
 
   skipTutorial: () => {
     const s = get();
-    set({ tutorial: freshTutorial(false), progress: { ...s.progress, tutorialCompleted: true } });
+    if (!s.tutorial.active) return;
+    // tutorial ditandai selesai seperti biasa → sutradara Panduan Fitur melanjutkan antreannya sendiri
+    set({ tutorial: freshTutorial(false), progress: { ...s.progress, tutorialCompleted: true }, toasts: [] });
     SoundEngine.play('click');
-    s.pushToast('Tutorial dilewati. Kamu bisa mengulanginya dari menu Jeda.', 'info');
+    get().showReminder('all');
+  },
+
+  skipTutorialTour: () => {
+    const s = get();
+    const t = s.tutorial;
+    if (!t.active || !TOUR_STEPS.includes(t.step)) return;
+    // Tahap 1 tidak memberi item/modal apa pun & kontrol gerak sudah aktif sejak awal →
+    // cukup lompat ke langkah pertama Tahap 2 (jarak tempuh dihitung dari nol, seperti setelah "Lanjut" terakhir)
+    playerRuntime.traveled = 0;
+    set({ tutorial: { ...t, step: 'MOVE', freeFarm: false, freeFarmPrompt: false }, toasts: [] });
+    SoundEngine.play('pop');
+    get().showReminder('tour');
   },
 
   restartTutorial: () => {
@@ -2626,6 +2668,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       farm,
       progress: { ...s.progress, coins: Math.max(40, s.progress.coins) },
       tutorial: freshTutorial(true),
+      reminder: null,
       mode: 'play',
       modals: closedModals(),
     });
@@ -3470,7 +3513,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       return;
     }
     // dekorasi/petak kosong di area kandang dipindah ke kantong (koin dikembalikan penuh)
-    const refund = inside.reduce((a, o) => a + DECOR_ITEMS[o.type].price, 0);
+    const refund = inside.reduce((a, o) => a + (DECOR_ITEMS[o.type]?.price ?? 0), 0);
     set({
       farm: { ...s.farm, coopBuilt: true, gridObjects: s.farm.gridObjects.filter((o) => !inCoopRect(o.x, o.z)), updatedAt: Date.now() },
       progress: { ...s.progress, coins: s.progress.coins - COOP_COST + refund, coop: { eggs: 0, lastEggDay: s.progress.dayCount } },
@@ -3539,12 +3582,25 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   // ==========================================================================
   // Notifikasi
   // ==========================================================================
-  pushToast: (text, tone = 'info') => {
+  pushToast: (text, tone = 'info', durationMs = 3000) => {
     toastTimer += 1;
     const id = `t${toastTimer}`;
     // Satu pill saja: toast baru menggantikan yang lama agar tidak menumpuk di atas kartu/tutorial
     set({ toasts: [{ id, text, tone }] });
-    window.setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3000);
+    window.setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), Math.max(800, durationMs));
+  },
+
+  showReminder: (kind, durationMs = REMINDER_MS) => {
+    toastTimer += 1;
+    const id = `r${toastTimer}`;
+    set({ reminder: { id, kind, durationMs, until: Date.now() + durationMs } });
+    window.setTimeout(() => {
+      if (get().reminder?.id === id) set({ reminder: null });
+    }, durationMs);
+  },
+
+  dismissReminder: () => {
+    if (get().reminder) set({ reminder: null });
   },
 
   addFloatingText: (text, x, z, color = '#7C4A21', y = 1.5) => {

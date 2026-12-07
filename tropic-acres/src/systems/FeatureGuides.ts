@@ -870,10 +870,13 @@ const OTHER_MODALS: ModalId[] = [
 ];
 
 /** penghalang keras: panduan apa pun disembunyikan (antrean & langkah tetap berjalan).
- *  v1.15: `decorOk` → Mode Dekor bukan penghalang (panduan Perluas Lahan / Petak Tanah & Sprinkler). */
+ *  v1.15: `decorOk` → Mode Dekor bukan penghalang (panduan Perluas Lahan / Petak Tanah & Sprinkler).
+ *  v1.17: banner pengingat Lewati Semua ikut menahan (tidak menumpuk), antrean tetap utuh. */
 const hardHidden = (s: S, decorOk = false): boolean =>
   s.screen !== 'PLAYING' ||
   s.tutorial.active ||
+  // v1.17: banner pengingat 8 detik (Lewati Semua) dibaca dulu → antrean menunggu, lalu lanjut otomatis
+  s.reminder !== null ||
   (s.mode !== 'play' && !(decorOk && s.mode === 'decor')) ||
   s.traveling ||
   s.travelOverlay ||

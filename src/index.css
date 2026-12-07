@@ -7229,3 +7229,299 @@ html[data-tut-choice] .toast-layer {
     font-size: 10.5px;
   }
 }
+
+/* ==========================================================================
+   v1.17 — Tutorial 2 tahap: "Langsung Praktik" (Tahap 1) · "Lewati Semua" (Tahap 2)
+   + banner pengingat 8 detik di bawah Top Bar + denyut lembut tombol Jeda
+   (tanpa backdrop-blur; banner pointer-events: none kecuali tombol ×)
+   ========================================================================== */
+.tutorial-bubble__practice {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 2px 9px;
+  border-radius: 999px;
+  border: 2px solid #3f8f3a;
+  background: #effae6;
+  color: #2f6e2b;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 #2f6e2b;
+}
+.tutorial-bubble__practice:active {
+  transform: translateY(1px) scale(0.97);
+  box-shadow: 0 1px 0 #2f6e2b;
+}
+/* Tahap 2: tombol sekunder kecil, warna netral, tidak mencolok */
+.tutorial-bubble__skip--all {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1.5px solid #d6c3a3;
+  background: transparent;
+  color: #8f7a62;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tutorial-bubble__skip--all:active {
+  background: rgba(214, 195, 163, 0.35);
+}
+
+/* ---- banner pengingat (anak .toast-layer → ikut aturan penghindar toast) ---- */
+.toast-layer > .reminder-banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  margin: 0 auto;
+  width: max-content;
+  max-width: min(460px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 5px 7px 7px;
+  border-radius: 13px;
+  border: 2.5px solid #2f6f9f;
+  background: #eef7ff;
+  box-shadow: 0 3px 0 #23557a;
+  color: var(--ink);
+  pointer-events: none;
+  overflow: hidden;
+  animation: reminder-in 0.22s ease-out both;
+}
+@keyframes reminder-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.reminder-banner__icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #2f7fb8;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.reminder-banner__text {
+  margin: 0;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.reminder-banner__text b {
+  font-weight: 900;
+  color: #1f4f75;
+}
+.reminder-banner__where {
+  white-space: nowrap;
+}
+.reminder-banner__pause {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin: 0 1px;
+  vertical-align: -3px;
+  border-radius: 999px;
+  border: 1.5px solid var(--wood);
+  background: var(--cream);
+  color: var(--wood);
+}
+.reminder-banner__close {
+  flex: none;
+  pointer-events: auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #2f6f9f;
+  background: rgba(47, 111, 159, 0.12);
+}
+.reminder-banner__close:active {
+  transform: scale(0.92);
+  background: rgba(47, 111, 159, 0.25);
+}
+.reminder-banner__timer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: #2f7fb8;
+  transform-origin: left center;
+  animation-name: reminder-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes reminder-timer {
+  from {
+    transform: scaleX(var(--rem-start, 1));
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+/* toast biasa tidak menimpa banner: digeser tepat di bawahnya */
+html[data-reminder] .toast-layer > .toast {
+  top: calc(var(--reminder-h, 40px) + 6px);
+}
+/* popover Level/Cuaca memindah toast ke paling atas → banner disembunyikan sementara */
+html[data-hudpop] .toast-layer > .reminder-banner {
+  visibility: hidden;
+}
+html[data-hudpop][data-reminder] .toast-layer > .toast {
+  top: 0;
+}
+
+/* ---- tombol Jeda berdenyut lembut ±3,5 detik (cincin compositor-only) ---- */
+html[data-pause-pulse] [data-tutorial-target='pause-btn'] {
+  position: relative;
+  animation: pause-glow 1.15s ease-in-out 3;
+}
+html[data-pause-pulse] [data-tutorial-target='pause-btn']::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 3px solid #ffc21a;
+  box-shadow: 0 0 10px rgba(255, 194, 26, 0.65);
+  pointer-events: none;
+  opacity: 0;
+  animation: pause-ring 1.15s ease-out 3;
+}
+@keyframes pause-glow {
+  0%,
+  100% {
+    border-color: var(--wood);
+  }
+  50% {
+    border-color: #e39b00;
+  }
+}
+@keyframes pause-ring {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.82);
+  }
+  70% {
+    opacity: 0.4;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+}
+
+@media (max-height: 520px) {
+  .tutorial-bubble__practice {
+    font-size: 10.5px;
+    padding: 1px 4px 1px 7px;
+    border-width: 1.5px;
+  }
+  .tutorial-bubble__practice svg {
+    width: 12px;
+    height: 12px;
+  }
+  .tutorial-bubble__skip--all {
+    font-size: 10px;
+    padding: 0 7px;
+  }
+  .toast-layer > .reminder-banner {
+    max-width: min(440px, 100%);
+    gap: 6px;
+    padding: 4px 4px 6px 6px;
+    border-width: 2px;
+    border-radius: 11px;
+    box-shadow: 0 2px 0 #23557a;
+  }
+  .reminder-banner__icon {
+    width: 19px;
+    height: 19px;
+  }
+  .reminder-banner__icon svg {
+    width: 12px;
+    height: 12px;
+  }
+  .reminder-banner__text {
+    font-size: 11.5px;
+    line-height: 1.22;
+  }
+  .reminder-banner__pause {
+    width: 13px;
+    height: 13px;
+    vertical-align: -2px;
+  }
+  .reminder-banner__pause svg {
+    width: 7px;
+    height: 7px;
+  }
+  .reminder-banner__close {
+    width: 24px;
+    height: 24px;
+  }
+}
+/* Celah di kanan balon Tahap 2 terlalu sempit untuk 2 baris (diukur sekali saat tampil / berubah ukuran,
+   bukan per frame) → banner pindah ke tengah-bawah, di antara joystick dan tombol Benih/Aksi (tetap tidak memblokir) */
+html[data-tut-bubble][data-reminder-low] .toast-layer > .reminder-banner {
+  position: fixed;
+  top: auto;
+  bottom: calc(var(--sab) + 12px);
+  left: calc(var(--sal) + 130px);
+  right: calc(var(--sar) + 166px);
+  width: auto;
+  max-width: none;
+  margin: 0;
+}
+html[data-tut-bubble][data-reminder-low][data-reminder] .toast-layer > .toast {
+  top: 0;
+}
+
+/* v1.17 — balon tutorial Tahap 2 & banner pengingat mematuhi zona aman HP landscape
+   (atas ≥ 52 · kiri ≥ 64 · kanan ≥ 68); kartu tur Tahap 1 tetap di tengah layar */
+@media (max-height: 520px) {
+  .tutorial-bubble,
+  html[data-side-rail] .tutorial-bubble {
+    top: calc(var(--sat) + 52px);
+    left: calc(var(--sal) + 64px);
+    width: min(288px, 42vw);
+  }
+  html[data-tut-bubble] .toast-layer,
+  html[data-side-rail][data-tut-bubble] .toast-layer {
+    left: calc(var(--sal) + 64px + min(288px, 42vw) + 8px);
+  }
+  .toast-layer > .reminder-banner {
+    top: 6px;
+  }
+  /* di kanan balon: banner boleh melebar hingga 72px dari tepi kanan (zona aman ≥ 68) */
+  html[data-tut-bubble] .toast-layer > .reminder-banner {
+    right: -8px;
+  }
+  html[data-reminder] .toast-layer > .toast {
+    top: calc(var(--reminder-h, 40px) + 12px);
+  }
+  html[data-tut-bubble][data-reminder-low][data-reminder] .toast-layer > .toast {
+    top: 0;
+  }
+}

@@ -41,14 +41,6 @@ export const DecorIcon = ({ item, size = 40 }: { item: DecorItemId; size?: numbe
             <ellipse cx="24" cy="40" rx="10" ry="3" fill="#7E8A94" />
           </>
         );
-      case 'pipe':
-        return (
-          <>
-            <rect x="4" y="14" width="40" height="20" rx="3" fill="#9A9A94" stroke={STROKE} strokeWidth="2" />
-            <rect x="4" y="19" width="40" height="10" fill="#3EC5E8" />
-            <path d="M10 24 q4 -3 8 0 t8 0 t8 0" stroke="#FFFFFF" strokeWidth="1.8" fill="none" />
-          </>
-        );
       case 'path_wood':
         return (
           <>

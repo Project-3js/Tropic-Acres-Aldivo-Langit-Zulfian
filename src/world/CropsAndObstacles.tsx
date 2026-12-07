@@ -528,6 +528,7 @@ const DecorLayer = memo(({ pieces, woods, stones }: { pieces: GridObject[]; wood
         models.push({ o, key });
         continue;
       }
+      if (!(o.type in DECOR_ITEMS)) continue; // v1.16: tipe dekorasi lama yang sudah dihapus → lewati
       const set = getDecorGeometry(o.type);
       const m = composeMatrix(o.x + 0.5, 0, o.z + 0.5, o.rot * (Math.PI / 2));
       base.push({ geo: set.base, matrix: m });

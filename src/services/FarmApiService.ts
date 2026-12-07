@@ -3,6 +3,7 @@ import {
   CROPS,
   DAY_START,
   DECOR_ITEMS,
+  REMOVED_DECOR_REFUND,
   GRID_SIZE,
   MAX_LEVEL,
   buildPresetFarm,
@@ -130,6 +131,24 @@ const sanitizeCounter = (raw: unknown): CropCounter => {
     });
   }
   return out;
+};
+
+/**
+ * v1.16 — hitung dekorasi yang sudah dihapus dari game (mis. "Saluran Air" / pipe) di data kebun mentah.
+ * sanitizeFarm sendiri sudah membuang tipe yang tidak dikenal; fungsi ini hanya untuk pengembalian koin.
+ */
+export const countRemovedDecor = (rawFarm: unknown): { count: number; coins: number } => {
+  if (!isObj(rawFarm) || !Array.isArray(rawFarm.gridObjects)) return { count: 0, coins: 0 };
+  let count = 0;
+  let coins = 0;
+  for (const o of rawFarm.gridObjects) {
+    if (!isObj(o) || typeof o.type !== 'string') continue;
+    const refund = REMOVED_DECOR_REFUND[o.type];
+    if (refund === undefined || o.type in DECOR_ITEMS) continue;
+    count += 1;
+    coins += refund;
+  }
+  return { count, coins };
 };
 
 export const sanitizeFarm = (raw: unknown): FarmData => {
@@ -551,6 +570,8 @@ export const FarmApiService = {
     const raw = await readJson<unknown>(KEYS.save, null);
     if (!isObj(raw)) return null;
     try {
+      // v1.16: dekorasi yang dihapus dari game (Saluran Air) dibuang oleh sanitizeFarm → kembalikan koinnya
+      const removed = countRemovedDecor(raw.farm);
       return {
         saveVersion: 1,
         farm: sanitizeFarm(raw.farm),
@@ -558,6 +579,7 @@ export const FarmApiService = {
         tutorial: sanitizeTutorial(raw.tutorial),
         clockMinutes: sanitizeClock(raw),
         savedAt: num(raw.savedAt, Date.now()),
+        ...(removed.count > 0 ? { legacyRefund: removed } : {}),
       };
     } catch {
       return null;

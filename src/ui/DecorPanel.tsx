@@ -19,7 +19,6 @@ const TABS: Array<{ id: DecorTab; label: string }> = [
 const GARDEN_SUB: Partial<Record<DecorItemId, string>> = {
   soil: 'Lahan tanam baru',
   sprinkler: 'Siram area 3×3',
-  pipe: 'Hiasan parit air',
 };
 /** v1.15 — target Spotlight Panduan Fitur */
 const ITEM_GUIDE_ID: Partial<Record<DecorItemId, string>> = {

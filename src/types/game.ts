@@ -34,7 +34,7 @@ export type DecorItemId =
   | 'mini_fountain'
   | 'soil'
   | 'sprinkler'
-  | 'pipe'
+  // v1.16: 'pipe' (Saluran Air) dihapus — save/snapshot lama difilter (lihat REMOVED_DECOR_REFUND)
   | 'path_wood'
   | 'path_stone'
   | 'bamboo_fence'
@@ -415,6 +415,8 @@ export interface SaveGame {
   /** menit dalam hari (360 = 06:00) */
   clockMinutes: number;
   savedAt: number;
+  /** v1.16 — hanya saat memuat: dekorasi lama yang dihapus dari game (mis. Saluran Air) & koin pengembaliannya */
+  legacyRefund?: { count: number; coins: number };
 }
 
 /** farm = kebun sendiri · town = Distrik Pasar Kota · district = Distrik Pertanian Pak Tani (Lv. 3) */
@@ -550,6 +552,21 @@ export interface Toast {
   id: string;
   text: string;
   tone: ToastTone;
+}
+
+/**
+ * v1.17 — banner pengingat berdurasi panjang (default 8 detik) di bawah Top Bar.
+ * Terpisah dari toast biasa → tidak pernah tertimpa toast baru; bisa ditutup manual lewat ×.
+ *  • 'tour' : "Langsung Praktik" (pengenalan tombol Tahap 1 dilewati)
+ *  • 'all'  : "Lewati Semua" (seluruh tutorial dilewati)
+ */
+export type ReminderKind = 'tour' | 'all';
+export interface ReminderBanner {
+  id: string;
+  kind: ReminderKind;
+  durationMs: number;
+  /** Date.now() saat banner berakhir (bilah waktu tetap akurat bila banner sempat tertutup modal) */
+  until: number;
 }
 
 export type ModalId =

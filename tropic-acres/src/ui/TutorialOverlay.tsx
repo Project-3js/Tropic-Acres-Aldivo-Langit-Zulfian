@@ -1,14 +1,43 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowBigDown, ChevronRight, Gift, Moon, Sprout } from 'lucide-react';
+import { ArrowBigDown, ChevronRight, ChevronsRight, Gift, Moon, Sprout } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { CROP_ORDER, TUTORIAL_EXP, TUTORIAL_REWARD, isKioskHours } from '../data/catalog';
-import { TOUR_STEPS, TUTORIAL_ORDER, bigModalOpen, tutorialFreeFarm, useGameStore, type GameStore } from '../store/useGameStore';
+import { PRACTICE_STEPS, TOUR_STEPS, bigModalOpen, tutorialFreeFarm, useGameStore, type GameStore } from '../store/useGameStore';
 import type { TutorialStep } from '../types/game';
 import { BASIC_WORKERS, WORKERS, WORKER_ORDER } from '../data/workers';
 import { PakTaniAvatar } from './CropIcon';
 import { WoodButton } from './ModalShell';
 
 const isCoarse = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
+/**
+ * v1.17 — tutorial awal dibagi 2 tahap tegas:
+ *  • Tahap 1 — Kenalan Tombol (TOUR_*): tombol skip = "Langsung Praktik" → lompat ke langkah praktik pertama
+ *  • Tahap 2 — Praktik (MOVE … SLEEP_NEXT_DAY): tombol kecil netral "Lewati Semua" → tutorial selesai
+ */
+const stageOf = (step: TutorialStep): { stage: 1 | 2; steps: TutorialStep[]; label: string } =>
+  TOUR_STEPS.includes(step) ? { stage: 1, steps: TOUR_STEPS, label: 'Tahap 1 · Kenalan Tombol' } : { stage: 2, steps: PRACTICE_STEPS, label: 'Tahap 2 · Praktik' };
+const stageLabel = (step: TutorialStep): string => {
+  const st = stageOf(step);
+  return `${st.label} · ${Math.max(1, st.steps.indexOf(step) + 1)}/${st.steps.length}`;
+};
+const StageDots = ({ step }: { step: TutorialStep }) => {
+  const { steps } = stageOf(step);
+  const idx = steps.indexOf(step);
+  return (
+    <div className="tutorial-dots" aria-hidden="true">
+      {steps.map((st, i) => (
+        <span key={st} className={i < idx ? 'dot dot--done' : i === idx ? 'dot dot--now' : 'dot'} />
+      ))}
+    </div>
+  );
+};
+/** Tahap 2: tombol sekunder kecil & netral untuk pemain berpengalaman */
+const SkipAllButton = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="tutorial-bubble__skip tutorial-bubble__skip--all" onClick={onClick} title="Akhiri seluruh tutorial & bebas main" data-tutorial-target="tutorial-skip-all">
+    Lewati Semua
+  </button>
+);
 
 // ----------------------------------------------------------------------------
 // Lapis 3: panah UI 2D + cincin sorotan pada tombol yang harus ditekan.
@@ -369,9 +398,7 @@ const ChoiceCard = ({ k, stepLabel, title, text, buttons, onSkip }: { k: string;
           <span className="tutorial-bubble__step">{stepLabel}</span>
           <p className="tut-choice__title">{title}</p>
         </div>
-        <button type="button" className="tutorial-bubble__skip" onClick={onSkip} title="Lewati seluruh tutorial">
-          Lewati Tutorial
-        </button>
+        <SkipAllButton onClick={onSkip} />
       </div>
       <p className="tut-choice__text">{text}</p>
       <div className="tut-choice__actions">
@@ -402,6 +429,7 @@ export const TutorialOverlay = () => {
   // Modal besar (Toko Benih, Bengkel, Riset, Pengaturan, Kunjungi, Jeda…) → balon disembunyikan sementara
   const modalOpen = useGameStore(bigModalOpen);
   const skip = useGameStore((s) => s.skipTutorial);
+  const skipTour = useGameStore((s) => s.skipTutorialTour);
   const claim = useGameStore((s) => s.claimTutorialReward);
   const next = useGameStore((s) => s.tutorialNext);
   const choose = useGameStore((s) => s.tutorialKioskChoice);
@@ -463,11 +491,10 @@ export const TutorialOverlay = () => {
       </div>
     );
   } else if (choiceShown) {
-    const idx = TUTORIAL_ORDER.indexOf(tutorial.step);
     body = (
       <ChoiceCard
         k="kiosk-choice"
-        stepLabel={`Langkah ${idx + 1}/${TUTORIAL_ORDER.length}`}
+        stepLabel={stageLabel(tutorial.step)}
         title="Tombol Buka / Tutup Kios"
         text={
           <>
@@ -486,7 +513,7 @@ export const TutorialOverlay = () => {
     body = (
       <ChoiceCard
         k="free-farm-prompt"
-        stepLabel="Bebas berkebun · sampai 19:00"
+        stepLabel="Tahap 2 · Bebas berkebun sampai 19:00"
         title="Kios sudah tutup 🌙"
         text={
           <>
@@ -501,7 +528,6 @@ export const TutorialOverlay = () => {
       />
     );
   } else if (bubbleShown) {
-    const idx = TUTORIAL_ORDER.indexOf(tutorial.step);
     const isTour = TOUR_STEPS.includes(tutorial.step);
     const coarse = isCoarse();
     let title = '';
@@ -641,7 +667,7 @@ export const TutorialOverlay = () => {
         );
         break;
     }
-    const stepLabel = `Langkah ${idx + 1}/${TUTORIAL_ORDER.length}`;
+    const stepLabel = stageLabel(tutorial.step);
     body = isTour ? (
       // Tur tombol HUD: kartu di TENGAH layar → tidak pernah menutupi tombol tepi yang sedang disorot
       <div className="tour-card-wrap">
@@ -659,21 +685,21 @@ export const TutorialOverlay = () => {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="tutorial-bubble__step">
-                {stepLabel} · Kenalan dengan tombol
-              </span>
-              <button type="button" className="tutorial-bubble__skip" onClick={skip}>
-                Lewati Tutorial
+              <span className="tutorial-bubble__step">{stepLabel}</span>
+              <button
+                type="button"
+                className="tutorial-bubble__practice"
+                onClick={skipTour}
+                title="Lewati pengenalan tombol & langsung mulai praktik di kebun"
+                data-tutorial-target="tour-practice"
+              >
+                Langsung Praktik <ChevronsRight size={14} strokeWidth={3} />
               </button>
             </div>
             <p className="tutorial-bubble__title">{title}</p>
             <p className="tutorial-bubble__text">{text}</p>
             <div className="tutorial-bubble__foot">
-              <div className="tutorial-dots" aria-hidden="true">
-                {TUTORIAL_ORDER.map((st, i) => (
-                  <span key={st} className={i < idx ? 'dot dot--done' : i === idx ? 'dot dot--now' : 'dot'} />
-                ))}
-              </div>
+              <StageDots step={tutorial.step} />
               <button type="button" className="tutorial-bubble__next" onClick={next} data-tutorial-target="tour-next">
                 Lanjut <ChevronRight size={15} strokeWidth={3} />
               </button>
@@ -696,16 +722,10 @@ export const TutorialOverlay = () => {
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <span className="tutorial-bubble__step">{stepLabel}</span>
-              <button type="button" className="tutorial-bubble__skip" onClick={skip}>
-                Lewati Tutorial
-              </button>
+              <SkipAllButton onClick={skip} />
             </div>
             <p className="tutorial-bubble__text">{text}</p>
-            <div className="tutorial-dots" aria-hidden="true">
-              {TUTORIAL_ORDER.map((st, i) => (
-                <span key={st} className={i < idx ? 'dot dot--done' : i === idx ? 'dot dot--now' : 'dot'} />
-              ))}
-            </div>
+            <StageDots step={tutorial.step} />
           </div>
         </motion.aside>
       </AnimatePresence>
