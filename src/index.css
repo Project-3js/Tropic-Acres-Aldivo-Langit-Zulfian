@@ -7525,3 +7525,3220 @@ html[data-tut-bubble][data-reminder-low][data-reminder] .toast-layer > .toast {
     top: 0;
   }
 }
+
+/* ==========================================================================
+   v1.20 — Mode Etalase Kios: SUDUT PANDANG PENJUAL (First-Person POV dari balik meja)
+   Satu adegan menyatu: kanopi + tiang + papan tanda + tiket menggantung → pelanggan setengah badan
+   di seberang meja → deretan peti kayu stok → meja bungkus. Tier 1 Kios Kayu · Tier 2 Kios Buah Lebar
+   · Tier 3 Pasar Mini Tropis. (tanpa backdrop-blur; animasi = CSS transform/opacity)
+   ========================================================================== */
+.kc {
+  --kc-wood: #8b5a2b;
+  --kc-frame: #8b5a2b;
+  --kc-tix: 50px;
+  --kc-crate: 74px;
+  --kc-table: 92px;
+  position: fixed;
+  inset: 0;
+  z-index: 64;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto var(--kc-tix) minmax(0, 1fr) var(--kc-crate) var(--kc-table);
+  row-gap: 3px;
+  padding: calc(var(--sat) + 4px) calc(var(--sar) + 14px) calc(var(--sab) + 4px) calc(var(--sal) + 14px);
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 800;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #6b4423;
+}
+.kc--t2 {
+  --kc-frame: #7a4a22;
+}
+.kc--t3 {
+  --kc-wood: #5a2617;
+  --kc-frame: #4a1c10;
+  background: #3a160d;
+}
+/* tiang kayu pembingkai POV (kiri & kanan) */
+.kc::before,
+.kc::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--sat) + 26px);
+  bottom: calc(var(--sab) + var(--kc-table) + 2px);
+  width: 12px;
+  z-index: 6;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #5c3a1c, #a0703c 45%, #6b4423);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.kc::before {
+  left: calc(var(--sal) + 1px);
+}
+.kc::after {
+  right: calc(var(--sar) + 1px);
+}
+.kc--t2::before,
+.kc--t2::after {
+  /* rangka kayu berlapis */
+  background: linear-gradient(90deg, #5c3a1c 0 2px, #b07b47 2px 4px, #8b5a2b 4px 8px, #b07b47 8px 10px, #5c3a1c 10px);
+}
+.kc--t3::before,
+.kc--t3::after {
+  background: linear-gradient(90deg, #3a160d, #7a3520 45%, #3a160d);
+  box-shadow: inset 0 0 0 1.5px #d4af37, 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+.kc-hud {
+  grid-row: 1;
+  grid-column: 1;
+  position: relative;
+  z-index: 8;
+  min-width: 0;
+}
+.kc-tickets {
+  grid-row: 2;
+  grid-column: 1;
+  position: relative;
+  z-index: 7;
+  min-width: 0;
+}
+.kc-stage {
+  grid-row: 2 / 5;
+  grid-column: 1;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 -14px;
+  overflow: hidden;
+}
+.kc-crates {
+  grid-row: 4;
+  grid-column: 1;
+  position: relative;
+  z-index: 5;
+  min-width: 0;
+}
+.kc-table {
+  grid-row: 5;
+  grid-column: 1;
+  position: relative;
+  z-index: 6;
+  min-width: 0;
+}
+/* ---- fasad kanopi ---- */
+.kc-facade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: calc(var(--sat) + 40px);
+  z-index: 2;
+  pointer-events: none;
+}
+.kc-facade__cloth {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 9px;
+  background: repeating-linear-gradient(90deg, var(--kc-canopy, #f77f00) 0 28px, var(--kc-canopy2, #fff1d6) 28px 56px);
+}
+.kc-facade__cloth::after {
+  /* tepi kain bergelombang */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  height: 10px;
+  background: radial-gradient(circle at 14px 0, var(--kc-canopy, #f77f00) 13px, transparent 14px) 0 0 / 56px 10px repeat-x,
+    radial-gradient(circle at 42px 0, var(--kc-canopy2, #fff1d6) 13px, transparent 14px) 0 0 / 56px 10px repeat-x;
+}
+.kc-facade__beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background: linear-gradient(#a0703c, #8b5a2b 60%, #6b4423);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
+}
+.kc-facade--t2 .kc-facade__cloth {
+  background: repeating-linear-gradient(90deg, var(--kc-canopy, #f77f00) 0 40px, var(--kc-canopy2, #fff1d6) 40px 80px);
+}
+.kc-facade--t2 .kc-facade__cloth::after {
+  background: radial-gradient(circle at 20px 0, var(--kc-canopy, #f77f00) 19px, transparent 20px) 0 0 / 80px 10px repeat-x,
+    radial-gradient(circle at 60px 0, var(--kc-canopy2, #fff1d6) 19px, transparent 20px) 0 0 / 80px 10px repeat-x;
+}
+.kc-facade--t2 .kc-facade__beam {
+  /* rangka kayu berlapis */
+  height: 8px;
+  background: linear-gradient(#b07b47 0 3px, #6b4423 3px 4px, #8b5a2b 4px);
+}
+.kc-facade__lights {
+  /* deretan lampu gantung hangat */
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  height: 11px;
+  background: radial-gradient(circle at 17px 6px, #fff3b0 0 3px, #ffd34d 3.5px 4.5px, rgba(255, 211, 77, 0.35) 5px, transparent 8px) 0 0 / 34px 11px repeat-x;
+}
+.kc-facade--t3 .kc-facade__cloth {
+  /* atap bangunan pasar tropis: bingkai mahoni + lis emas */
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0 2px, transparent 2px 22px), linear-gradient(#7a3520, #4a1c10);
+  border-bottom: 2px solid #d4af37;
+}
+.kc-facade--t3 .kc-facade__cloth::after {
+  background: radial-gradient(circle at 11px 0, #d4af37 5px, transparent 6px) 0 0 / 22px 8px repeat-x;
+  height: 8px;
+  bottom: -8px;
+}
+.kc-facade--t3 .kc-facade__beam {
+  background: linear-gradient(#5a2617, #3a160d);
+  border-top: 2px solid #d4af37;
+  border-bottom: 2px solid #d4af37;
+  height: 8px;
+}
+.kc-facade__lantern {
+  position: absolute;
+  top: calc(100% - 2px);
+  line-height: 0;
+  transform-origin: 50% 0;
+  animation: kc-sway 3.2s ease-in-out infinite;
+}
+.kc-facade__lantern--l {
+  left: calc(var(--sal) + 1px);
+}
+.kc-facade__lantern--r {
+  right: calc(var(--sar) + 1px);
+  animation-delay: -1.4s;
+}
+@keyframes kc-sway {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+
+/* ---- Mini-HUD ---- */
+.kc-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 30px;
+}
+.kc-hud__group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.kc-hud__mid {
+  justify-content: center;
+  flex: 1 1 auto;
+}
+.kc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 27px;
+  padding: 0 9px 0 6px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 2px solid var(--wood);
+  box-shadow: 0 2px 0 var(--wood);
+  color: var(--wood);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.kc-pill b {
+  color: #5c3a1c;
+}
+.kc-pill--clock {
+  padding-right: 3px;
+}
+.kc-toggle {
+  min-width: 52px;
+  height: 21px;
+  margin-left: 2px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 2px solid rgba(0, 0, 0, 0.22);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+}
+.kc-toggle.is-open {
+  background: #2e9e4f;
+}
+.kc-toggle.is-closed {
+  background: #d9483b;
+}
+.kc-toggle:active {
+  transform: translateY(1px) scale(0.95);
+  box-shadow: none;
+}
+.kc-tier {
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 2px solid #5c3a1c;
+  background: #7c4a21;
+  color: #fff3d6;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.kc--t3 .kc-tier {
+  background: linear-gradient(#7a3520, #4a1c10);
+  border-color: #d4af37;
+  color: #ffe7a3;
+}
+.kc-bonus {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 2px solid #c88a00;
+  background: #ffd34d;
+  color: #6b3e00;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.kc-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 11px 0 8px;
+  border-radius: 999px;
+  border: 2.5px solid var(--wood);
+  background: var(--cream);
+  box-shadow: 0 2px 0 var(--wood);
+  color: var(--wood);
+  font-size: 12.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.kc-back:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+
+/* ---- tiket pesanan menggantung ---- */
+.kc-tickets {
+  display: grid;
+  grid-template-columns: repeat(var(--kc-slots, 3), minmax(0, 1fr));
+  gap: 10px;
+  height: 54px;
+  padding: 6px 2px 0;
+}
+.kc-ticket {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1px;
+  min-width: 0;
+  height: 46px;
+  padding: 3px 7px 4px;
+  border-radius: 3px 3px 8px 8px;
+  border: 1.5px solid #d9c29a;
+  background: linear-gradient(#fffaf0, #fff1d6);
+  box-shadow: 0 3px 4px rgba(60, 30, 10, 0.28);
+  color: #5c3a1c;
+  text-align: left;
+}
+.kc-ticket::before,
+.kc-ticket::after {
+  /* tali gantungan ke balok kanopi */
+  content: '';
+  position: absolute;
+  top: -8px;
+  width: 1.5px;
+  height: 8px;
+  background: #5c3a1c;
+}
+.kc-ticket::before {
+  left: 20%;
+}
+.kc-ticket::after {
+  right: 20%;
+}
+.kc-ticket.is-tilt-l {
+  transform: rotate(-1.2deg);
+}
+.kc-ticket.is-tilt-r {
+  transform: rotate(1deg);
+}
+.kc-ticket.is-active {
+  border-color: #2e9e4f;
+  background: linear-gradient(#f4fff0, #e4f8dc);
+  box-shadow: 0 0 0 2px #2e9e4f, 0 4px 5px rgba(31, 110, 51, 0.35);
+}
+.kc-ticket.is-vip {
+  border-color: #d4a017;
+  background: linear-gradient(#fff6d2, #ffe9a6);
+}
+.kc-ticket.is-vip.is-active {
+  box-shadow: 0 0 0 2px #2e9e4f, 0 4px 5px rgba(31, 110, 51, 0.35);
+}
+.kc-ticket.is-empty,
+.kc-ticket.is-arriving {
+  justify-content: center;
+  border-style: dashed;
+  background: rgba(255, 248, 230, 0.6);
+  box-shadow: none;
+  color: #8a7a62;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.kc-ticket.is-arriving {
+  background: rgba(255, 248, 230, 0.88);
+  color: #6b5a42;
+}
+.kc-ticket__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1;
+}
+.kc-vip {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #3b2a00;
+  color: #ffd34d;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.kc-ticket__items {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+}
+.kc-ticket__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.kc-ticket__item.is-done {
+  color: #1f6e33;
+}
+.kc-tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  margin-left: 1px;
+  border-radius: 999px;
+  background: #2e9e4f;
+  color: #fff;
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 900;
+  animation: kc-pop 0.28s ease-out;
+}
+.kc-patience {
+  display: block;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+.kc-patience__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 99px;
+  background: #3dbb5a;
+  transform-origin: left center;
+  animation-name: kc-patience;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+.kc-patience__fill.is-frozen {
+  animation: none;
+}
+@keyframes kc-patience {
+  0% {
+    transform: scaleX(1);
+    background: #3dbb5a;
+  }
+  45% {
+    background: #3dbb5a;
+  }
+  65% {
+    background: #f2c230;
+  }
+  82% {
+    background: #f08a24;
+  }
+  100% {
+    transform: scaleX(0);
+    background: #e0453a;
+  }
+}
+.kc-tickets__status {
+  position: absolute;
+  inset: 6px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  pointer-events: none;
+  text-align: center;
+}
+.kc-tickets__status span {
+  padding: 4px 14px;
+  border-radius: 999px;
+  border: 2px solid #c9a77c;
+  background: rgba(255, 248, 230, 0.96);
+  color: #5c3a1c;
+  font-size: 12.5px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+.kc--t3 .kc-tickets__status span {
+  border-color: #d4af37;
+}
+
+
+@keyframes kc-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes kc-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+@keyframes kc-joko-flash {
+  0% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+
+.kc-bubble {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 4px;
+  z-index: 40;
+  padding: 3px 8px 4px;
+  border-radius: 12px;
+  border: 2px solid #3d2a16;
+  background: #ffffff;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+  animation: kc-bubble-in 0.28s ease-out;
+}
+.kc-bubble::after {
+  content: '';
+  position: absolute;
+  left: 26px;
+  bottom: -9px;
+  border: 8px solid transparent;
+  border-top-color: #3d2a16;
+  border-bottom: 0;
+}
+.kc-bubble.is-vip {
+  border-color: #c88a00;
+  background: #fffbea;
+}
+.kc-bubble.is-vip::after {
+  border-top-color: #c88a00;
+}
+@keyframes kc-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.kc-bubble__text {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #3d2a16;
+}
+.kc-bubble__name {
+  color: #8b5a2b;
+  font-weight: 900;
+}
+.kc-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.kc-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 0 3px;
+  border-radius: 999px;
+  border: 1.5px solid #e0b77a;
+  background: #fff1d6;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.kc-check.is-done {
+  border-color: #3dbb5a;
+  background: #ddf6d8;
+  color: #1f6e33;
+}
+
+.kc-walker__no {
+  position: absolute;
+  z-index: 2;
+  transform: translateX(-50%);
+  min-width: 22px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 2px solid #8b5a2b;
+  background: #fff8e6;
+  color: #5c3a1c;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
+}
+/* sprite: kaki melangkah, badan naik-turun, napas saat diam di depan konter */
+.ks--vip .ks-glow {
+  animation: ks-glow 2s ease-in-out infinite;
+}
+@keyframes ks-breathe {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(1.025);
+  }
+}
+@keyframes ks-glow {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+
+.kc-table__hint {
+  position: absolute;
+  left: 50%;
+  top: -12px;
+  z-index: 5;
+  transform: translateX(-50%);
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1.5px solid #e88a6a;
+  background: #ffe3d6;
+  color: #a2361a;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 15px;
+  white-space: nowrap;
+  animation: kc-pop 0.25s ease-out;
+}
+.kc-bag__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 2px dashed rgba(255, 243, 214, 0.85);
+  color: #fff3d6;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+}
+
+.kc-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding: 0 8px 0 4px;
+  border-radius: 10px;
+  border: 2px solid #c9a77c;
+  background: #fffdf6;
+  box-shadow: 0 2px 0 rgba(92, 58, 28, 0.3);
+  color: #4a2e14;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+  animation: kc-chip-in 0.22s ease-out;
+}
+@keyframes kc-chip-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.kc-joko {
+  position: absolute;
+  top: 1px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1.5px solid #f4a261;
+  background: #fff3d6;
+  color: #7a3b10;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 13px;
+  white-space: nowrap;
+}
+.kc-joko.is-off {
+  border-color: #c9b9a2;
+  background: #f3ebdd;
+  color: #8a7a62;
+}
+.kc-joko__bar {
+  display: block;
+  width: 24px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+}
+.kc-joko__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: #f4a261;
+  transform-origin: left center;
+  animation-name: kc-joko;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-play-state: paused;
+}
+.kc-joko.is-busy .kc-joko__bar i {
+  animation-play-state: running;
+}
+@keyframes kc-joko {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+
+/* ---- tombol: Kantong Plastik · ULANG · BUNGKUS ---- */
+.kc-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.kc-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: 13px;
+  border: 3px solid;
+  font-weight: 900;
+}
+.kc-btn:active {
+  transform: translateY(2px);
+}
+.kc-btn--bag {
+  width: 74px;
+  gap: 1px;
+  padding: 2px 4px;
+  border-color: #8b5a2b;
+  background: #fff8e6;
+  box-shadow: 0 3px 0 #8b5a2b;
+  color: #5c3a1c;
+  font-size: 10.5px;
+  line-height: 1.05;
+  text-align: center;
+}
+.kc-btn--bag.is-blink {
+  animation: kc-blink 1.1s ease-in-out infinite;
+}
+.kc-btn--bag.is-bounce {
+  animation: kc-bounce 0.5s ease-out, kc-blink 1.1s ease-in-out 0.5s infinite;
+}
+.kc-btn--bag.is-taken {
+  opacity: 0.55;
+  box-shadow: none;
+}
+@keyframes kc-blink {
+  0%,
+  100% {
+    background: #fff8e6;
+    box-shadow: 0 3px 0 #8b5a2b;
+  }
+  50% {
+    background: #fff1a8;
+    box-shadow: 0 3px 0 #8b5a2b, 0 0 0 4px rgba(255, 194, 26, 0.75);
+  }
+}
+@keyframes kc-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-8px);
+  }
+  55% {
+    transform: translateY(0);
+  }
+  75% {
+    transform: translateY(-4px);
+  }
+}
+.kc-btn--reset {
+  width: 56px;
+  gap: 2px;
+  padding: 0 4px;
+  border-color: var(--wood);
+  background: var(--cream);
+  color: var(--wood);
+  box-shadow: 0 3px 0 var(--wood);
+  font-size: 11.5px;
+}
+.kc-btn--reset:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+}
+.kc-btn--serve {
+  width: 216px;
+  gap: 1px;
+  padding: 2px 8px;
+  border-color: #7d9277;
+  background: #c4d2bf;
+  color: #4a5a47;
+  box-shadow: 0 3px 0 #7d9277;
+  text-align: center;
+}
+.kc-btn--serve.is-ready {
+  border-color: #1f6e33;
+  background: linear-gradient(#5bd46a, #2e9e4f);
+  color: #fff;
+  box-shadow: 0 4px 0 #1f6e33;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+/* denyut "siap" pada cincin pseudo (kotak tombol tetap diam → nyaman diketuk) */
+.kc-btn--serve.is-ready::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 16px;
+  border: 3px solid #7ee28a;
+  pointer-events: none;
+  animation: kc-ready 1.1s ease-out infinite;
+}
+@keyframes kc-ready {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.97);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+.kc-btn__main {
+  font-size: 11.5px;
+  line-height: 1.12;
+}
+.kc-btn__sub {
+  font-size: 10px;
+  line-height: 1.15;
+  opacity: 0.92;
+  white-space: nowrap;
+}
+
+/* ---- serah terima: kantong terikat + koin terbang ---- */
+.kc-fly {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.kc-fly__coin {
+  position: absolute;
+  line-height: 0;
+  transform: translate(-50%, -50%);
+  animation: kc-coin 0.78s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+@keyframes kc-coin {
+  0% {
+    transform: translate(-50%, -50%) scale(0.6);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, calc(-50% - 18px)) scale(1.1);
+  }
+  100% {
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.55);
+    opacity: 0.25;
+  }
+}
+.kc-fly__earn {
+  position: absolute;
+  transform: translate(-50%, 0);
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 2px solid #c88a00;
+  background: #ffd34d;
+  color: #6b3e00;
+  font-size: 14px;
+  font-weight: 900;
+  white-space: nowrap;
+  animation: kc-earn 1.25s ease-out forwards;
+}
+.kc-fly__earn.is-vip {
+  background: #fff1a8;
+}
+@keyframes kc-earn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -26px) scale(1);
+  }
+}
+
+/* toast selama etalase terbuka: di atas panggung antrean (tidak menutupi Mini-HUD / tiket / tombol) */
+html[data-counter][data-modal] .toast-layer {
+  top: calc(var(--sat) + 104px);
+  left: calc(var(--sal) + 60% + 10px);
+  right: calc(var(--sar) + 14px);
+}
+/* tombol Aksi "Jaga Kios": sub-teks jumlah antrean boleh 2 baris */
+.action-btn__hint--wrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  border-radius: 8px;
+}
+
+
+.kc-bonus.is-zero {
+  border-color: #b59a74;
+  background: #f3e6cf;
+  color: #6b5a42;
+}
+
+/* ---- lapisan seberang meja: latar + pelanggan setengah badan ---- */
+.kc-stage--t2::before {
+  /* Tier 2: untaian lampu hangat di bawah kanopi */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--kc-tix) + 1px);
+  height: 15px;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(circle at 21px 10px, #fff8d2 0 2.5px, #ffd04d 3px 4.2px, rgba(255, 208, 77, 0.45) 4.7px, transparent 8px) 0 0 / 42px 15px repeat-x,
+    radial-gradient(ellipse 22px 5px at 21px 0, transparent 20px, #3d2a16 20px 21.5px, transparent 22px) 0 1px / 42px 8px repeat-x;
+  animation: kc-twinkle 2.6s ease-in-out infinite alternate;
+}
+@keyframes kc-twinkle {
+  from {
+    opacity: 0.78;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.kc-crates--t3 .kc-item::before {
+  /* Tier 3: lampu sorot hangat menyinari tiap peti */
+  content: '';
+  position: absolute;
+  left: -14%;
+  right: -14%;
+  bottom: 35%;
+  height: 120px;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 50% 66% at 50% 100%, rgba(255, 232, 160, 0.78), rgba(255, 210, 110, 0.3) 50%, transparent 74%);
+}
+.kc-stage__empty {
+  position: absolute;
+  left: 50%;
+  z-index: 40;
+  margin: 0;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 2px solid #c9a77c;
+  background: rgba(255, 248, 230, 0.95);
+  color: #5c3a1c;
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.kc-bubble {
+  left: 22px;
+  right: auto;
+}
+.kc-bubble::after {
+  /* ekor menunjuk ke kepala pelanggan #1 di kanan balon */
+  left: auto;
+  right: -9px;
+  bottom: auto;
+  top: 18px;
+  border: 8px solid transparent;
+  border-left-color: #3d2a16;
+  border-right: 0;
+}
+.kc-bubble.is-vip::after {
+  border-top-color: transparent;
+  border-left-color: #c88a00;
+}
+
+/* papan tanda gantung di tiang kanan (naik kelas mengikuti Tier) */
+.kc-signhang {
+  position: absolute;
+  right: 6px;
+  z-index: 35;
+  pointer-events: none;
+}
+.kc-signboard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  width: 104px;
+  margin-top: 10px;
+  padding: 4px 6px 5px;
+  border-radius: 4px;
+  border: 2px solid #6b4423;
+  background: repeating-linear-gradient(0deg, #c8955c 0 9px, #b9864f 9px 10px);
+  box-shadow: 0 3px 4px rgba(0, 0, 0, 0.3);
+  color: #fff8e6;
+  text-align: center;
+  transform: rotate(2deg);
+  transform-origin: 50% 0;
+}
+.kc-signboard__ropes::before,
+.kc-signboard__ropes::after {
+  content: '';
+  position: absolute;
+  top: -12px;
+  width: 1.5px;
+  height: 12px;
+  background: #5c3a1c;
+}
+.kc-signboard__ropes::before {
+  left: 18%;
+}
+.kc-signboard__ropes::after {
+  right: 18%;
+}
+.kc-signboard__name {
+  font-family: 'Lilita One', ui-rounded, system-ui, sans-serif;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.1;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  overflow-wrap: anywhere;
+}
+.kc-signboard--t2 {
+  /* papan nama berbingkai kayu rapi */
+  border: 3px solid #5c3a1c;
+  background: #2f3b33;
+  box-shadow: inset 0 0 0 2px #b07b47, 0 3px 4px rgba(0, 0, 0, 0.3);
+  color: #f4f1e6;
+  transform: rotate(0deg);
+}
+.kc-signboard--t3 {
+  /* papan nama berbingkai emas bertuliskan nama kebun */
+  width: 112px;
+  border: 3px solid #d4af37;
+  background: linear-gradient(#6b2e1a, #4a1c10);
+  box-shadow: inset 0 0 0 1.5px #8a6d1f, 0 0 10px rgba(255, 200, 90, 0.35), 0 3px 4px rgba(0, 0, 0, 0.35);
+  color: #ffe7a3;
+  transform: none;
+}
+.kc-signboard__sub {
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #f5d98a;
+}
+.kc-signboard__badge {
+  margin-top: 1px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1.5px solid #c88a00;
+  background: #ffd34d;
+  color: #6b3e00;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+/* ---- lapisan tengah: deretan peti kayu di atas meja ---- */
+.kc-crates {
+  display: grid;
+  grid-template-columns: repeat(var(--kc-n, 5), minmax(0, 84px));
+  justify-content: center;
+  align-items: end;
+  gap: 4px;
+  margin: 0 -14px;
+  padding: 0 14px 3px;
+  /* bibir meja + muka meja (menutupi pinggang ke bawah pelanggan) */
+  background: linear-gradient(transparent 0 16px, #a0703c 16px 22px, #7a4e25 22px 24px, #8b5a2b 24px);
+}
+.kc-crates--t2 {
+  /* meja peti lebih lebar & penuh */
+  gap: 2px;
+  grid-template-columns: repeat(var(--kc-n, 5), minmax(0, 90px));
+  background: linear-gradient(transparent 0 16px, #b07b47 16px 22px, #7a4a22 22px 24px, repeating-linear-gradient(90deg, #9c6a38 0 60px, #8b5a2b 60px 62px) 0 24px / 100% 100% no-repeat);
+}
+.kc-crates--t3 {
+  background: linear-gradient(transparent 0 15px, #d4af37 15px 17px, #7a3520 17px 22px, #d4af37 22px 23px, #4a1c10 23px);
+}
+.kc-crates__spots {
+  /* lampu sorot hangat di atas peti panen (Tier 3) */
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -46px;
+  height: 70px;
+  pointer-events: none;
+  background: radial-gradient(ellipse 9% 70% at 15% 100%, rgba(255, 224, 150, 0.4), transparent 70%),
+    radial-gradient(ellipse 9% 70% at 38% 100%, rgba(255, 224, 150, 0.4), transparent 70%),
+    radial-gradient(ellipse 9% 70% at 62% 100%, rgba(255, 224, 150, 0.4), transparent 70%),
+    radial-gradient(ellipse 9% 70% at 85% 100%, rgba(255, 224, 150, 0.4), transparent 70%);
+}
+.kc-item {
+  position: relative;
+  display: block;
+  min-width: 0;
+  height: 100%;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #3d2a16;
+}
+/* label nama & harga tertempel di papan depan peti */
+.kc-item__plate {
+  position: absolute;
+  left: 9%;
+  right: 9%;
+  bottom: 5px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1px 3px 2px;
+  border-radius: 3px;
+  border: 1px solid #e2d6c2;
+  background: #ffffff;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+.kc-item__name {
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.kc-item__price {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #6b3e00;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+/* stiker stok di sudut peti & stiker 🔥 Ramai menempel di sisi peti */
+.kc-item__stock {
+  position: absolute;
+  left: -2px;
+  bottom: calc(70% - 9px);
+  z-index: 4;
+  min-width: 19px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1.5px solid #fff;
+  background: #2e9e4f;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 14px;
+  text-align: center;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+.kc-item__hot {
+  position: absolute;
+  right: -2px;
+  bottom: calc(70% - 9px);
+  z-index: 4;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #ff6b2c;
+  color: #fff;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 14px;
+  white-space: nowrap;
+  transform: rotate(4deg);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+.kc-item.is-empty .kc-item__plate {
+  opacity: 0.75;
+}
+.kc-item.is-empty .kc-item__stock {
+  background: #9a8b76;
+}
+.kc-item.is-wanted .kc-item__plate {
+  border-color: #ffc21a;
+  box-shadow: 0 0 0 2px #ffc21a;
+}
+.kc-item.is-shake {
+  animation: kc-shake 0.3s ease-in-out;
+}
+.kc-item.is-joko::after {
+  border-radius: 6px;
+}
+
+/* ---- lapisan depan bawah: Meja Bungkus ---- */
+.kc-table {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin: 0 -14px;
+  padding: 14px 14px 3px;
+  border-top: 4px solid #a0703c;
+  background: repeating-linear-gradient(90deg, #b07b47 0 64px, #a36f3d 64px 66px);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.16);
+}
+.kc-table--t2 {
+  border-top-color: #c49a6c;
+  background: repeating-linear-gradient(90deg, #c08a52 0 84px, #b07b47 84px 86px);
+}
+.kc-table--t3 {
+  border-top: 3px solid #d4af37;
+  background: repeating-linear-gradient(90deg, #5a2617 0 70px, #4a1c10 70px 72px);
+}
+.kc-table__label {
+  position: absolute;
+  top: 0;
+  left: 16px;
+  color: #fff3d6;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 13px;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+.kc-table__corner {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.kc-table__work {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.kc-bag__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 2px dashed rgba(255, 243, 214, 0.85);
+  color: #fff3d6;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+}
+.kc-table__chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.kc-chip {
+  height: 30px;
+  padding: 0 7px 0 4px;
+}
+.kc-joko {
+  position: relative;
+  top: auto;
+  right: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 2px 7px 3px;
+  border-radius: 9px;
+  line-height: 1.1;
+}
+.kc-joko__bar {
+  width: 100%;
+  margin-top: 1px;
+}
+.kc-actions {
+  flex: none;
+  padding-bottom: 2px;
+}
+.kc-scale,
+.kc-plant {
+  flex: none;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.25));
+}
+.kc-table__hint {
+  top: -14px;
+  left: 45%;
+}
+
+/* toast selama etalase terbuka: di langit di atas pelanggan (tidak menutupi Mini-HUD / tiket / tombol) */
+html[data-counter][data-modal] .toast-layer {
+  top: calc(var(--sat) + 92px);
+  left: calc(var(--sal) + 40%);
+  right: calc(var(--sar) + 130px);
+}
+/* tombol Aksi "Jaga Kios": sub-teks jumlah antrean boleh 2 baris */
+.action-btn__hint--wrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  border-radius: 8px;
+}
+
+/* layar tinggi (tablet / desktop): lebih lega, konten di tengah */
+@media (min-height: 521px) {
+  .kc {
+    --kc-tix: 62px;
+    --kc-crate: 104px;
+    --kc-table: 112px;
+    row-gap: 6px;
+  }
+  .kc-ticket {
+    height: 54px;
+  }
+  .kc-crates {
+    grid-template-columns: repeat(var(--kc-n, 5), minmax(0, 108px));
+  }
+  .kc-item__name,
+  .kc-item__price {
+    font-size: 12px;
+  }
+  .kc-bubble__text {
+    font-size: 13px;
+  }
+  .kc-btn--serve {
+    width: 270px;
+  }
+  .kc-btn__main {
+    font-size: 14px;
+  }
+  .kc-btn--bag {
+    width: 90px;
+    font-size: 12px;
+  }
+  .kc-signboard {
+    width: 130px;
+  }
+  .kc-signboard__name {
+    font-size: 15px;
+  }
+}
+
+/* ==========================================================================
+   v1.21 — Mode Etalase Kios: pelanggan dewasa (bukan chibi) · antrean 1 skala · jalan santai kiri/kanan
+   · keranjang anyaman melimpah sesuai stok · kantong plastik belanja realistis (buka → isi → ikat → serah)
+   (tanpa backdrop-blur; semua animasi = CSS transform/opacity, tanpa setState per frame)
+   ========================================================================== */
+
+/* ---- pelanggan: jalan santai 1,6 dtk (cubic-bezier(0.22, 1, 0.36, 1)) + walkBob ---- */
+.kc-walker {
+  position: absolute;
+  left: 0;
+  transition-property: transform, bottom;
+  will-change: transform;
+  pointer-events: none;
+}
+.kc-walker__scale {
+  transform-origin: 50% 100%;
+  line-height: 0;
+  transition-property: transform;
+}
+.kc-walker.is-leaving {
+  transition: none;
+  animation-name: kc-leave;
+  animation-fill-mode: both;
+}
+@keyframes kc-leave {
+  from {
+    transform: translate3d(var(--from), 0, 0);
+  }
+  to {
+    transform: translate3d(var(--to), 0, 0);
+  }
+}
+.ks {
+  display: block;
+  overflow: visible;
+}
+.ks-body {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.ks-arm {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+.kc-walker[data-dir='l'] {
+  --lean: -2.2deg;
+}
+.kc-walker[data-dir='r'] {
+  --lean: 2.2deg;
+}
+/*
+ * v1.26 — gerak berjalan NYATA (bukan gambar diam yang digeser):
+ *  • kioskWalkStride : badan & bahu naik-turun 2× per siklus (tiap telapak menapak) + condong ke arah jalan
+ *                      + bahu berayun bergantian kiri/kanan
+ *  • kioskArmSwing   : lengan kiri & kanan berayun bergantian depan-belakang dari pangkal bahu (±17°)
+ *  • kioskHeadBob    : kepala / rambut / topi / kerudung ikut memantul lembut, sedikit terlambat dari badan
+ * Dipakai pelanggan yang berjalan masuk & keluar antrean serta warga yang melintas di latar.
+ */
+.kc-walker.is-walking .ks-body {
+  animation: kioskWalkStride var(--kc-stride, 0.9s) linear var(--kc-walk-delay, 0ms) infinite;
+}
+.kc-walker.is-walking .ks-arm--l {
+  animation: kioskArmSwing var(--kc-stride, 0.9s) ease-in-out var(--kc-walk-delay, 0ms) infinite;
+}
+.kc-walker.is-walking .ks-arm--r {
+  animation: kioskArmSwingAlt var(--kc-stride, 0.9s) ease-in-out var(--kc-walk-delay, 0ms) infinite;
+}
+.kc-walker.is-walking .ks-arm--carry-back {
+  animation: kioskCarrySway var(--kc-stride, 0.9s) ease-in-out var(--kc-walk-delay, 0ms) infinite;
+}
+.kc-walker.is-walking .ks-head,
+.kc-walker.is-walking .ks-hijab {
+  animation: kioskHeadBob calc(var(--kc-stride, 0.9s) / 2) ease-in-out calc(var(--kc-walk-delay, 0ms) + 70ms) infinite;
+}
+.ks-head,
+.ks-hijab {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+@keyframes kioskWalkStride {
+  0% {
+    transform: translateY(0) rotate(calc(var(--lean, 0deg) + 1.6deg));
+  }
+  25% {
+    transform: translateY(-3.4%) rotate(var(--lean, 0deg));
+  }
+  50% {
+    transform: translateY(0) rotate(calc(var(--lean, 0deg) - 1.6deg));
+  }
+  75% {
+    transform: translateY(-3.4%) rotate(var(--lean, 0deg));
+  }
+  100% {
+    transform: translateY(0) rotate(calc(var(--lean, 0deg) + 1.6deg));
+  }
+}
+@keyframes kioskArmSwing {
+  0%,
+  100% {
+    transform: rotate(-17deg);
+  }
+  50% {
+    transform: rotate(17deg);
+  }
+}
+/* lengan kanan = fase berlawanan (saat lengan kiri ke depan, lengan kanan ke belakang) */
+@keyframes kioskArmSwingAlt {
+  0%,
+  100% {
+    transform: rotate(17deg);
+  }
+  50% {
+    transform: rotate(-17deg);
+  }
+}
+@keyframes kioskCarrySway {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes kioskHeadBob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-1.6%) rotate(calc(var(--lean, 0deg) * -0.6));
+  }
+}
+@keyframes ks-walkbob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--lean, 0deg));
+  }
+  50% {
+    transform: translateY(-2.4%) rotate(calc(var(--lean, 0deg) * 0.4));
+  }
+}
+@keyframes ks-armswing {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+.kc-walker.is-front:not(.is-walking) .ks-body {
+  animation: ks-breathe 2.8s ease-in-out infinite;
+}
+/* #1 menunjuk ringan ke keranjang yang dipesan */
+.ks-arm--point {
+  transform-box: fill-box;
+  animation: ks-point-l 1.6s ease-in-out infinite;
+}
+.ks-arm--point-l {
+  transform-origin: 100% 0%;
+}
+.ks-arm--point-r {
+  transform-origin: 0% 0%;
+  animation-name: ks-point-r;
+}
+@keyframes ks-point-l {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-7deg);
+  }
+}
+@keyframes ks-point-r {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+/* menerima kantong: tangan kanan biasa → tangan memegang simpul kantong begitu kantong sampai */
+.ks-arm--pre {
+  opacity: 0;
+}
+.kc-walker.is-receive .ks-carry,
+.kc-walker.is-receive .ks-arm--carry {
+  animation: kc-carry-in 0.2s ease-out var(--kc-give, 880ms) both;
+}
+.kc-walker.is-receive .ks-arm--pre {
+  animation: kc-carry-out 0.16s linear var(--kc-give, 880ms) both;
+}
+@keyframes kc-carry-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes kc-carry-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- keranjang anyaman di atas meja ---- */
+.kc-basket {
+  position: absolute;
+  left: 2%;
+  right: 2%;
+  bottom: 0;
+  height: 72%;
+  display: block;
+  transition: transform 0.1s ease;
+}
+.kc-item:active .kc-basket {
+  transform: translateY(2px) scale(0.97);
+}
+.kc-basket__back,
+.kc-basket__front {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.kc-basket__front {
+  z-index: 2;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.28));
+}
+.kc-basket__pile {
+  position: absolute;
+  left: 50%;
+  top: 25%;
+  z-index: 1;
+  width: 0;
+  height: 0;
+}
+.kc-basket__fruit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  line-height: 0;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.18));
+}
+.kc-item.is-empty .kc-basket {
+  filter: grayscale(0.55) brightness(0.78);
+  opacity: 0.85;
+}
+.kc-item.is-wanted .kc-basket__pile {
+  filter: drop-shadow(0 0 4px rgba(255, 214, 80, 0.95));
+}
+.kc-item.is-pop .kc-basket__pile {
+  animation: kc-pop 0.3s ease-out;
+}
+/* label nama + harga menempel di badan depan keranjang · stok & 🔥 Ramai di bibir depan keranjang */
+.kc-item__plate {
+  left: 11%;
+  right: 11%;
+  bottom: 3px;
+  padding: 0 3px 1px;
+}
+.kc-item__name,
+.kc-item__price {
+  font-size: 9.5px;
+  line-height: 1.08;
+}
+.kc-item__stock {
+  left: 0;
+  bottom: calc(54% - 8px);
+}
+.kc-item__hot {
+  right: 0;
+  bottom: calc(54% - 7px);
+}
+
+/* ---- Meja Bungkus: kantong plastik belanja ---- */
+.kc-table {
+  padding-top: 5px;
+}
+.kc-table__label {
+  top: 1px;
+}
+.kc-table__corner {
+  padding-top: 8px;
+}
+.kc-bag {
+  position: relative;
+  flex: none;
+  width: calc((var(--kc-table) - 14px) * 1.09);
+  height: calc(var(--kc-table) - 14px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.kc-bag:not(.is-on) {
+  width: 150px;
+  height: 58px;
+}
+.kc-bag.is-on {
+  transform-origin: 50% 100%;
+  animation: kc-unfold 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+/* plastik terbentang dari lipatan pipih → mengembang */
+@keyframes kc-unfold {
+  0% {
+    transform: translateY(16%) scale(0.36, 0.14);
+    opacity: 0.4;
+  }
+  45% {
+    transform: scale(1.08, 1.12);
+    opacity: 1;
+  }
+  72% {
+    transform: scale(0.97, 1.02);
+  }
+  100% {
+    transform: none;
+  }
+}
+.kc-bag__wobble {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
+  animation-duration: 0.4s;
+  animation-timing-function: ease-out;
+}
+@keyframes kc-wobble-a {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: scale(1.045, 0.95) rotate(-1.6deg);
+  }
+  62% {
+    transform: scale(0.98, 1.03) rotate(1.1deg);
+  }
+}
+@keyframes kc-wobble-b {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: scale(1.045, 0.95) rotate(1.6deg);
+  }
+  62% {
+    transform: scale(0.98, 1.03) rotate(-1.1deg);
+  }
+}
+.kc-sbag {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.kc-sbag__layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.kc-sbag__layer--front {
+  z-index: 2;
+}
+.kc-sbag__items,
+.kc-bag__items {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.kc-bag__item {
+  position: absolute;
+  line-height: 0;
+}
+.kc-bag__glyph {
+  display: block;
+  line-height: 0;
+}
+/* item melesat dari keranjangnya → masuk mulut plastik → turun menumpuk */
+.kc-bag__item.is-new {
+  animation: kc-fly-in 0.46s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+@keyframes kc-fly-in {
+  0% {
+    transform: translate(var(--fx, 0px), var(--fy, -30px)) scale(0.9);
+  }
+  62% {
+    transform: translate(0, -34px) scale(1.06);
+  }
+  100% {
+    transform: none;
+  }
+}
+/* ikat: gagang terbuka ditarik ke tengah & hilang → gagang terikat simpul muncul → pita/simpul meletup */
+.kc-sbag .kc-sbag__open,
+.kc-sbag .kc-sbag__tied {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+.kc-sbag.is-cinch .kc-sbag__open {
+  animation: kc-cinch-open 0.34s ease-in both;
+}
+.kc-sbag.is-cinch .kc-sbag__tied {
+  animation: kc-cinch-tied 0.36s 0.1s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.kc-sbag.is-cinch .kc-sbag__knot,
+.kc-sbag.is-cinch .kc-sbag__bow {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: kc-knot 0.3s 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.6) both;
+}
+@keyframes kc-cinch-open {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.8, 0.9);
+  }
+}
+@keyframes kc-cinch-tied {
+  from {
+    opacity: 0;
+    transform: scale(1.14, 0.82);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kc-knot {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+/* kantong terikat terangkat sedikit dari meja → diserahkan ke tangan pelanggan #1 */
+.kc-fly__bag {
+  position: fixed;
+  z-index: 3;
+  transform-origin: 50% 20%;
+  pointer-events: none;
+}
+.kc-fly__bag.is-go {
+  animation: kc-give 0.46s cubic-bezier(0.45, 0, 0.25, 1) forwards;
+}
+@keyframes kc-give {
+  0% {
+    transform: none;
+    opacity: 1;
+  }
+  22% {
+    transform: translateY(-12px);
+  }
+  90% {
+    transform: translate(var(--tx), var(--ty)) scale(var(--ts));
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) scale(var(--ts));
+    opacity: 0;
+  }
+}
+.kc-bagstack {
+  overflow: visible;
+}
+
+@media (min-height: 521px) {
+  .kc-item__name,
+  .kc-item__price {
+    font-size: 12px;
+  }
+}
+
+/* setelah BUNGKUS: tempat kantong kosong muncul pelan setelah kantong terikat diserahkan */
+.kc-bag__empty.is-after-sale {
+  animation: kc-carry-in 0.3s ease-out 0.85s both;
+}
+
+/* ==========================================================================
+   v1.22 — Etalase Kios: latar kebun seragam (semua Tier) + waktu Pagi–Malam & cuaca real-time
+   (langit, matahari/bulan/bintang, awan, angin, hujan miring, kilat, jalan basah, lampu kios menyala)
+   Semua lewat atribut data-* + transisi/keyframe CSS ringan (transform/opacity) — tanpa setState per frame.
+   ========================================================================== */
+.kc-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* v1.27: lapisan sendiri — warga melintas diselipkan di antara lanskap belakang & depan (pagar) */
+  isolation: isolate;
+}
+.kc-sky {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 2.4s ease;
+}
+.kc-sky--pagi {
+  opacity: 1;
+  background: linear-gradient(#8fd0ff, #cdebff 55%, #fff1d2);
+}
+.kc-sky--siang {
+  background: linear-gradient(#45acff, #a3dbff 60%, #e3f5ff);
+}
+.kc-sky--sore {
+  /* amber → coral → biru senja */
+  background: linear-gradient(#4f5fa6 0%, #b8698c 34%, #f28c6b 58%, #ffc46b 86%);
+}
+.kc-sky--malam {
+  background: linear-gradient(#060b29, #121c49 55%, #222f63);
+}
+.kc-scene[data-phase='siang'] .kc-sky--siang,
+.kc-scene[data-phase='sore'] .kc-sky--sore,
+.kc-scene[data-phase='malam'] .kc-sky--malam {
+  opacity: 1;
+}
+.kc-sky--mendung {
+  background: linear-gradient(#8c98a6, #c3cbd3);
+}
+.kc-sky--hujan {
+  background: linear-gradient(#56636f, #8f9ba7);
+}
+.kc-scene[data-weather='mendung'] .kc-sky--mendung {
+  opacity: 0.8;
+}
+.kc-scene[data-weather='gerimis'] .kc-sky--hujan {
+  opacity: 0.72;
+}
+.kc-scene[data-weather='hujan'] .kc-sky--hujan {
+  opacity: 0.86;
+}
+.kc-scene[data-weather='hujan_deras'] .kc-sky--hujan {
+  opacity: 0.96;
+  filter: brightness(0.72);
+}
+/* malam tetap gelap walau berawan/hujan */
+.kc-scene[data-phase='malam'][data-weather='mendung'] .kc-sky--mendung,
+.kc-scene[data-phase='malam'] .kc-sky--hujan {
+  opacity: 0.45;
+  filter: brightness(0.32);
+}
+.kc-sun {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff9cf 0 44%, #ffd34d 45% 60%, rgba(255, 211, 77, 0.35) 61%, transparent 72%);
+  transition: left 3s linear, top 3s linear, opacity 2s ease;
+}
+.kc-scene[data-phase='sore'] .kc-sun {
+  background: radial-gradient(circle, #ffe8b0 0 44%, #ff9f43 45% 60%, rgba(255, 140, 60, 0.35) 61%, transparent 72%);
+}
+.kc-scene[data-phase='malam'] .kc-sun,
+.kc-scene[data-weather='hujan'] .kc-sun,
+.kc-scene[data-weather='hujan_deras'] .kc-sun {
+  opacity: 0;
+}
+.kc-scene[data-weather='mendung'] .kc-sun,
+.kc-scene[data-weather='gerimis'] .kc-sun {
+  opacity: 0.35;
+}
+/* bulan sabit & bintang (hanya malam) */
+.kc-moon {
+  position: absolute;
+  right: 24%;
+  top: 16%;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: -7px 3px 0 0 #fff4c2;
+  filter: drop-shadow(0 0 6px rgba(255, 244, 194, 0.6));
+  opacity: 0;
+  transition: opacity 2.4s ease;
+}
+.kc-stars {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 62%;
+  opacity: 0;
+  transition: opacity 2.4s ease;
+  background-image: radial-gradient(1.3px 1.3px at 6% 22%, #fff 60%, transparent 62%), radial-gradient(1px 1px at 14% 48%, #fff 60%, transparent 62%),
+    radial-gradient(1.6px 1.6px at 22% 14%, #fffbd8 60%, transparent 62%), radial-gradient(1px 1px at 31% 36%, #fff 60%, transparent 62%),
+    radial-gradient(1.3px 1.3px at 39% 18%, #fff 60%, transparent 62%), radial-gradient(1px 1px at 47% 44%, #fff 60%, transparent 62%),
+    radial-gradient(1.6px 1.6px at 56% 12%, #fff 60%, transparent 62%), radial-gradient(1px 1px at 63% 32%, #fffbd8 60%, transparent 62%),
+    radial-gradient(1.3px 1.3px at 70% 52%, #fff 60%, transparent 62%), radial-gradient(1px 1px at 81% 24%, #fff 60%, transparent 62%),
+    radial-gradient(1.6px 1.6px at 88% 42%, #fff 60%, transparent 62%), radial-gradient(1px 1px at 95% 16%, #fff 60%, transparent 62%);
+}
+.kc-scene[data-phase='malam'] .kc-moon,
+.kc-scene[data-phase='malam'] .kc-stars {
+  opacity: 1;
+}
+.kc-scene[data-phase='malam'] .kc-stars {
+  animation: kc-stars 3.2s ease-in-out infinite alternate;
+}
+.kc-scene[data-phase='malam'][data-weather='mendung'] .kc-stars,
+.kc-scene[data-phase='malam'][data-weather='mendung'] .kc-moon {
+  opacity: 0.45;
+}
+.kc-scene[data-phase='malam'][data-weather='gerimis'] .kc-stars,
+.kc-scene[data-phase='malam'][data-weather='hujan'] .kc-stars,
+.kc-scene[data-phase='malam'][data-weather='hujan_deras'] .kc-stars,
+.kc-scene[data-phase='malam'][data-weather='gerimis'] .kc-moon,
+.kc-scene[data-phase='malam'][data-weather='hujan'] .kc-moon,
+.kc-scene[data-phase='malam'][data-weather='hujan_deras'] .kc-moon {
+  opacity: 0;
+  animation: none;
+}
+@keyframes kc-stars {
+  from {
+    filter: brightness(0.75);
+  }
+  to {
+    filter: brightness(1.25);
+  }
+}
+/* awan bergerak perlahan (cerah) · lebih cepat & kelabu saat mendung/hujan */
+.kc-clouds {
+  position: absolute;
+  inset: 0 0 45% 0;
+  pointer-events: none;
+}
+.kc-cloud {
+  --c: rgba(255, 255, 255, 0.95);
+  position: absolute;
+  left: 0;
+  width: 96px;
+  height: 30px;
+  background: radial-gradient(circle at 28% 62%, var(--c) 0 36%, transparent 38%), radial-gradient(circle at 52% 40%, var(--c) 0 44%, transparent 46%),
+    radial-gradient(circle at 76% 62%, var(--c) 0 34%, transparent 36%), linear-gradient(var(--c), var(--c)) 50% 100% / 78% 42% no-repeat;
+  animation: kc-cloud 90s linear infinite;
+  will-change: transform;
+}
+.kc-cloud--1 {
+  top: 8%;
+  animation-delay: -10s;
+}
+.kc-cloud--2 {
+  top: 22%;
+  transform: scale(0.8);
+  animation-delay: -48s;
+  animation-duration: 110s;
+}
+.kc-cloud--3 {
+  top: 4%;
+  animation-delay: -76s;
+}
+.kc-cloud--4 {
+  top: 30%;
+  display: none;
+  animation-delay: -30s;
+}
+@keyframes kc-cloud {
+  from {
+    transform: translate3d(-140px, 0, 0);
+  }
+  to {
+    transform: translate3d(110vw, 0, 0);
+  }
+}
+.kc-scene[data-weather='mendung'] .kc-cloud {
+  --c: #d0d7de;
+  animation-duration: 30s;
+}
+.kc-scene[data-weather='gerimis'] .kc-cloud,
+.kc-scene[data-weather='hujan'] .kc-cloud {
+  --c: #9aa5b1;
+  animation-duration: 34s;
+}
+.kc-scene[data-weather='hujan_deras'] .kc-cloud {
+  --c: #6f7a87;
+  animation-duration: 18s;
+}
+.kc-scene:not([data-weather='cerah']) .kc-cloud--4 {
+  display: block;
+}
+.kc-scene:not([data-weather='cerah']) .kc-cloud {
+  width: 130px;
+  height: 40px;
+}
+.kc-scene[data-phase='malam'] .kc-cloud {
+  opacity: 0.35;
+}
+/* lanskap kebun meredup sesuai waktu & cuaca */
+.kc-land {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: filter 2.4s ease;
+}
+.kc-scene[data-phase='pagi'] .kc-land {
+  filter: brightness(1.02) saturate(1.05);
+}
+.kc-scene[data-phase='sore'] .kc-land {
+  filter: brightness(0.9) sepia(0.28) saturate(1.15);
+}
+.kc-scene[data-phase='malam'] .kc-land {
+  filter: brightness(0.38) saturate(0.6) hue-rotate(12deg);
+}
+.kc-scene[data-weather='mendung']:not([data-phase='malam']) .kc-land {
+  filter: brightness(0.86) saturate(0.82);
+}
+.kc-scene[data-weather='gerimis']:not([data-phase='malam']) .kc-land,
+.kc-scene[data-weather='hujan']:not([data-phase='malam']) .kc-land {
+  filter: brightness(0.76) saturate(0.72);
+}
+.kc-scene[data-weather='hujan_deras']:not([data-phase='malam']) .kc-land {
+  filter: brightness(0.6) saturate(0.6);
+}
+.kc-scene__tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: background-color 2.4s ease;
+}
+.kc-scene[data-phase='sore'] .kc-scene__tint {
+  background-color: rgba(255, 140, 70, 0.1);
+}
+.kc-scene[data-phase='malam'] .kc-scene__tint {
+  background-color: rgba(6, 12, 44, 0.28);
+}
+/* jalan tanah basah berkilau saat hujan */
+.kc-wet {
+  opacity: 0;
+  transition: opacity 2s ease;
+}
+.kc-scene[data-weather='gerimis'] .kc-wet {
+  opacity: 0.55;
+}
+.kc-scene[data-weather='hujan'] .kc-wet,
+.kc-scene[data-weather='hujan_deras'] .kc-wet {
+  opacity: 1;
+}
+/* angin: dedaunan, papan tanda & lentera gantung bergoyang (mendung / hujan) */
+.kc-tree__crown {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.kc[data-windy='1'] .kc-tree__crown {
+  animation: kc-leaf 1.7s ease-in-out infinite alternate;
+}
+.kc[data-windy='1'] .kc-tree:nth-of-type(2n) .kc-tree__crown {
+  animation-duration: 2.1s;
+  animation-delay: -0.6s;
+}
+@keyframes kc-leaf {
+  from {
+    transform: rotate(-2.5deg) skewX(-2deg);
+  }
+  to {
+    transform: rotate(3deg) skewX(3deg);
+  }
+}
+.kc[data-windy='1'] .kc-signboard {
+  animation: kc-sign-wind 1.8s ease-in-out infinite;
+}
+.kc[data-windy='1'] .kc-facade__lantern {
+  animation: kc-sway-wind 1.3s ease-in-out infinite;
+}
+@keyframes kc-sign-wind {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes kc-sway-wind {
+  0%,
+  100% {
+    transform: rotate(-10deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+/* hujan miring (di belakang kanopi: hanya di area seberang meja) */
+.kc-rain {
+  position: absolute;
+  inset: 0;
+  z-index: 33;
+  overflow: hidden;
+  pointer-events: none;
+}
+.kc-rain__sheet {
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  top: -140px;
+  bottom: 0;
+  opacity: 0.6;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='70' height='140'><g stroke='%23E6F0FF' stroke-width='1.4' stroke-linecap='round'><path d='M10 6 L5 26'/><path d='M44 30 L39 50'/><path d='M26 64 L21 84'/><path d='M62 92 L57 112'/><path d='M16 110 L11 130'/></g></svg>");
+  background-size: 70px 140px;
+  animation: kc-rainfall 0.55s linear infinite;
+  will-change: transform;
+}
+.kc-rain__sheet--b {
+  top: -92px;
+  opacity: 0.4;
+  background-size: 46px 92px;
+  animation-name: kc-rainfall-b;
+  animation-duration: 0.42s;
+}
+@keyframes kc-rainfall {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-35px, 140px, 0);
+  }
+}
+@keyframes kc-rainfall-b {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-23px, 92px, 0);
+  }
+}
+.kc-rain--gerimis .kc-rain__sheet {
+  opacity: 0.38;
+  animation-duration: 0.75s;
+}
+.kc-rain--gerimis .kc-rain__sheet--b {
+  display: none;
+}
+.kc-rain--hujan_deras .kc-rain__sheet {
+  opacity: 0.85;
+  animation-duration: 0.36s;
+}
+.kc-rain--hujan_deras .kc-rain__sheet--b {
+  opacity: 0.7;
+  animation-duration: 0.28s;
+}
+/* kilatan mendung saat hujan deras */
+.kc-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 34;
+  pointer-events: none;
+  background: #f4f7ff;
+  opacity: 0;
+  animation: kc-flash 7s linear infinite;
+}
+@keyframes kc-flash {
+  0%,
+  86%,
+  100% {
+    opacity: 0;
+  }
+  87% {
+    opacity: 0.75;
+  }
+  88.5% {
+    opacity: 0.08;
+  }
+  90% {
+    opacity: 0.55;
+  }
+  92% {
+    opacity: 0;
+  }
+}
+/* ---- lampu kios: mati (siang) · temaram mulai 17:30 · terang malam ---- */
+.kc-bulb,
+.kc-lantern {
+  transition: filter 1.2s ease;
+}
+.kc-bulb__glass {
+  transition: fill 1.2s ease;
+}
+.kc[data-lamp='dim'] .kc-bulb__glass {
+  fill: #ffd873;
+}
+.kc[data-lamp='on'] .kc-bulb__glass {
+  fill: #ffe27a;
+}
+.kc[data-lamp='dim'] .kc-bulb,
+.kc[data-lamp='dim'] .kc-lantern {
+  filter: drop-shadow(0 0 4px rgba(255, 190, 80, 0.9));
+}
+.kc[data-lamp='on'] .kc-bulb,
+.kc[data-lamp='on'] .kc-lantern {
+  filter: drop-shadow(0 0 7px rgba(255, 205, 100, 1)) drop-shadow(0 0 16px rgba(255, 170, 60, 0.75));
+}
+.kc[data-lamp='off'] .kc-facade__lights,
+.kc[data-lamp='off'] .kc-stage--t2::before {
+  filter: saturate(0.3) brightness(1.06);
+  opacity: 0.7;
+  animation: none;
+}
+.kc[data-lamp='on'] .kc-facade__lights,
+.kc[data-lamp='on'] .kc-stage--t2::before {
+  filter: drop-shadow(0 0 5px rgba(255, 200, 90, 0.95)) brightness(1.15);
+}
+/* cahaya hangat lampu menerangi meja & keranjang */
+.kc-crates::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -34px;
+  bottom: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 62% 95% at 50% 0%, rgba(255, 205, 120, 0.42), transparent 72%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 1.5s ease;
+}
+.kc[data-lamp='dim'] .kc-crates::after {
+  opacity: 0.5;
+}
+.kc[data-lamp='on'] .kc-crates::after {
+  opacity: 1;
+}
+.kc-crates--t3 .kc-item::before {
+  transition: opacity 1.5s ease;
+}
+.kc[data-lamp='off'] .kc-crates--t3 .kc-item::before {
+  opacity: 0.55;
+}
+/* bohlam Tier 1 menggantung di tiang */
+.kc-facade__bulb {
+  line-height: 0;
+}
+
+/* ---- Pill Status Waktu & Cuaca (Mini-HUD) ---- */
+.kc-env {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  background: #fff8e6;
+}
+.kc-env[data-env^='mendung'] {
+  border-color: #8c98a6;
+  background: #eef1f4;
+  color: #3f4a56;
+}
+.kc-env[data-env^='gerimis'],
+.kc-env[data-env^='hujan|'] {
+  border-color: #3e8ed0;
+  background: #e2f0fc;
+  color: #1f4f80;
+}
+.kc-env[data-env^='hujan_deras'] {
+  border-color: #5b4bc4;
+  background: #ebe7ff;
+  color: #3b2d8f;
+}
+.kc-env[data-env$='|rush'] {
+  border-color: #f77f00;
+  background: #fff0dc;
+  color: #8a4300;
+}
+.kc-env[data-env$='|night'] {
+  border-color: #2e3a6e;
+  background: #1e2a5a;
+  color: #fff4c2;
+}
+
+/* ---- kios tutup: papan TUTUP + alasan di tengah ---- */
+.kc-closed {
+  position: absolute;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: 72%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.kc-closed__board {
+  padding: 2px 18px 3px;
+  border-radius: 6px;
+  border: 3px solid #6b4423;
+  background: repeating-linear-gradient(0deg, #c8955c 0 9px, #b9864f 9px 10px);
+  box-shadow: 0 3px 4px rgba(0, 0, 0, 0.35);
+  color: #7a1f12;
+  font-family: 'Lilita One', ui-rounded, system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: 3px;
+  transform: rotate(-3deg);
+}
+.kc-closed__text {
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 2px solid #c9a77c;
+  background: rgba(255, 248, 230, 0.96);
+  color: #5c3a1c;
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  text-align: center;
+}
+
+/* ---- Bonus Tip Hujan di tombol BUNGKUS ---- */
+.kc-btn--serve {
+  position: relative;
+}
+.kc-btn__tip {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 2;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1.5px solid #ffffff;
+  background: #2f6fb8;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 15px;
+  white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+/* toast selama etalase: di atas baris tiket kanan (tidak menutupi wajah pelanggan; tidak menghalangi ketukan) */
+html[data-counter][data-modal] .toast-layer {
+  top: calc(var(--sat) + 44px);
+  left: calc(var(--sal) + 34%);
+  right: calc(var(--sar) + 14px);
+}
+/* Mini-HUD tetap 1 baris di HP 800 px walau ada pill cuaca */
+.kc-hud > .kc-hud__group:first-child {
+  flex: none;
+}
+.kc-hud__mid {
+  min-width: 0;
+}
+@media (max-width: 820px) {
+  .kc-hud {
+    gap: 3px;
+  }
+  .kc-hud__group {
+    gap: 3px;
+  }
+  .kc-pill {
+    padding: 0 7px 0 5px;
+  }
+  .kc-env {
+    padding: 0 6px;
+    font-size: 10px;
+  }
+  .kc-tier {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+  .kc-bonus {
+    padding: 1px 5px;
+    font-size: 9.5px;
+  }
+  .kc-back {
+    padding: 0 9px 0 6px;
+    font-size: 11.5px;
+  }
+}
+/* lentera (T3) & bohlam (T1) menggantung lebih rendah di tali, di sisi tiang — terlihat di bawah tiket */
+.kc-facade__lantern {
+  top: calc(100% + var(--kc-tix) - 8px);
+  transform-origin: 50% calc(8px - var(--kc-tix));
+}
+.kc-facade__lantern::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 2px);
+  width: 1.3px;
+  height: calc(var(--kc-tix) - 8px);
+  background: #5a2617;
+  transform: translateX(-50%);
+}
+.kc-facade__lantern--l {
+  left: calc(var(--sal) + 2px);
+}
+.kc-facade__lantern--r {
+  right: calc(var(--sar) + 2px);
+}
+.kc-facade__lantern::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  width: 84px;
+  height: 84px;
+  margin: -42px 0 0 -42px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 205, 110, 0.5), rgba(255, 180, 80, 0.16) 45%, transparent 70%);
+  opacity: 0;
+  transition: opacity 1.2s ease;
+  pointer-events: none;
+}
+.kc[data-lamp='dim'] .kc-facade__lantern::after {
+  opacity: 0.55;
+}
+.kc[data-lamp='on'] .kc-facade__lantern::after {
+  opacity: 1;
+}
+.kc-signhang {
+  right: 22px;
+}
+.kc-facade {
+  z-index: 7;
+}
+
+/* ==========================================================================
+   v1.23 — Tutorial praktik berbasis hitungan (Benih 6/6 · Tertanam/Disiram/Dipanen 12/12)
+   ========================================================================== */
+.tut-goals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.tut-goal {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px 1px 4px;
+  border-radius: 999px;
+  border: 1.5px solid #e5b567;
+  background: #fff3d6;
+  color: #7a4a1e;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.tut-goal b {
+  color: #c2410c;
+}
+.tut-goal.is-done {
+  border-color: #4ade80;
+  background: #dcfce7;
+  color: #166534;
+}
+.tut-goal.is-done b {
+  color: #15803d;
+}
+.tut-goal--info {
+  border-color: #93c5fd;
+  background: #eef6ff;
+  color: #1e4e8c;
+}
+.tut-goal--info.is-empty {
+  border-color: #fca5a5;
+  background: #ffe4e4;
+  color: #b91c1c;
+}
+.tut-goal--rush {
+  cursor: pointer;
+  border-color: #e0a100;
+  background: #ffd93d;
+  color: #5c3a1c;
+  padding-left: 6px;
+  box-shadow: 0 2px 0 #c48a00;
+}
+.tut-goal--rush:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+.shop-tutgoal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -3px 0 6px;
+  color: #8a5a33;
+  font-size: 11.5px;
+  font-weight: 900;
+}
+.shop-tutgoal .tut-goals {
+  margin-top: 0;
+}
+@media (max-height: 430px) {
+  .tut-goal {
+    font-size: 10.5px;
+    line-height: 14px;
+  }
+  .tut-goals {
+    margin-top: 3px;
+  }
+}
+
+/* ==========================================================================
+   v1.23 — Etalase Kios: jalan masuk 1,9 dtk dari ±120% · leaving 1,9 dtk (berbalik → jalan pergi)
+   · Panduan Kios 3 langkah · Panduan Restock · Combo Layanan Kilat · Kualitas ✨ Super
+   (tanpa backdrop-blur; animasi CSS transform/opacity, tanpa setState per frame)
+   ========================================================================== */
+.ks-back {
+  display: block;
+  overflow: visible;
+}
+/* berbalik badan: tampak depan menyempit → tampak belakang melebar (flip horizontal 2 × 160 ms) */
+.kc-turn {
+  position: relative;
+  line-height: 0;
+}
+.kc-turn__front,
+.kc-turn__back {
+  display: block;
+  line-height: 0;
+  transform-origin: 50% 100%;
+}
+.kc-turn__back {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: scaleX(0);
+}
+.kc-walker.is-leaving .kc-turn__front {
+  animation: kc-turn-out var(--kc-turn, 160ms) ease-in var(--kc-turn-at, 0ms) both;
+}
+.kc-walker.is-leaving .kc-turn__back {
+  animation: kc-turn-in var(--kc-turn, 160ms) ease-out calc(var(--kc-turn-at, 0ms) + var(--kc-turn, 160ms)) both;
+}
+@keyframes kc-turn-out {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes kc-turn-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ---- kartu di langit kanan panggung: Panduan Kios & Panduan Restock ---- */
+.kc-note {
+  position: absolute;
+  right: 14px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px 6px;
+  border-radius: 12px;
+  border: 2.5px solid #e0a100;
+  background: #fffaf0;
+  box-shadow: 0 3px 0 #b77f00, 0 6px 14px rgba(60, 35, 10, 0.25);
+  color: #4a2f14;
+  overflow: hidden;
+  animation: kc-note-in 0.24s ease-out both;
+}
+@keyframes kc-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.kc-note__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.kc-note__badge {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #ff8a1f;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 15px;
+  white-space: nowrap;
+}
+.kc-note__skip {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1.5px solid #d6c3a3;
+  background: transparent;
+  color: #8f7a62;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  white-space: nowrap;
+}
+.kc-note__skip:active {
+  background: rgba(214, 195, 163, 0.35);
+}
+.kc-note__text {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.28;
+}
+.kc-note__text b {
+  color: #c2410c;
+  font-weight: 900;
+}
+.kc-note__dots {
+  display: flex;
+  gap: 4px;
+}
+.kc-note__dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e8d9bd;
+}
+.kc-note__dots i.is-done {
+  background: #4fae4a;
+}
+.kc-note__dots i.is-now {
+  background: #ff8a1f;
+  box-shadow: 0 0 0 2px rgba(255, 138, 31, 0.3);
+}
+.kc-coach-ring {
+  z-index: 60;
+}
+
+/* ---- Panduan Restock (kebun: banner di lapisan toast · etalase: kartu) ---- */
+.restock {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: #4a2f14;
+}
+.restock__icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8590c;
+  color: #fff;
+}
+.restock__main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.restock__text {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.27;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.restock__text b {
+  color: #b23c07;
+  font-weight: 900;
+}
+.restock__go {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 2px solid #1f6e33;
+  background: linear-gradient(#5bd46a, #2e9e4f);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 15px;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 #1f6e33;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+.restock__go:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+.restock__close {
+  flex: none;
+  pointer-events: auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #b23c07;
+  background: rgba(232, 89, 12, 0.12);
+}
+.restock__close:active {
+  transform: scale(0.92);
+}
+.toast-layer > .restock--banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  margin: 0 auto;
+  width: max-content;
+  max-width: min(440px, 100%);
+  padding: 6px 5px 7px 7px;
+  border-radius: 13px;
+  border: 2.5px solid #e8590c;
+  background: #fff4e8;
+  box-shadow: 0 3px 0 #b84a0c;
+  pointer-events: none;
+  animation: reminder-in 0.22s ease-out both;
+}
+html[data-restock] .toast-layer > .toast {
+  top: calc(var(--restock-h, 64px) + 6px);
+}
+html[data-hudpop] .toast-layer > .restock--banner {
+  visibility: hidden;
+}
+.kc-note.restock--note {
+  flex-direction: row;
+  border-color: #e8590c;
+  background: #fff4e8;
+  box-shadow: 0 3px 0 #b84a0c, 0 6px 14px rgba(60, 35, 10, 0.25);
+  padding: 5px 4px 6px 6px;
+}
+.restock--note .restock__text {
+  font-size: 11px;
+  line-height: 1.24;
+}
+.restock--note .restock__icon {
+  width: 19px;
+  height: 19px;
+}
+.restock--note .restock__close {
+  width: 21px;
+  height: 21px;
+}
+
+/* ---- Combo Layanan Kilat ---- */
+.kc-combo {
+  position: absolute;
+  top: -1px;
+  left: 98px;
+  z-index: 6;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1.5px solid #fff;
+  background: linear-gradient(90deg, #7c3aed, #db2777);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 15px;
+  white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3), 0 0 10px rgba(219, 39, 119, 0.45);
+  animation: kc-combo-pop 0.42s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.kc-combo.is-max {
+  background: linear-gradient(90deg, #f59e0b, #db2777, #7c3aed);
+}
+@keyframes kc-combo-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.kc-btn__chips {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+}
+.kc-btn__chips .kc-btn__tip {
+  position: static;
+}
+.kc-btn__chip {
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1.5px solid #fff;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 15px;
+  white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+.kc-btn__chip--combo {
+  background: linear-gradient(90deg, #7c3aed, #db2777);
+}
+.kc-btn__chip--super {
+  background: linear-gradient(90deg, #d97706, #f59e0b);
+  color: #fffbea;
+  text-shadow: 0 1px 0 rgba(120, 60, 0, 0.45);
+}
+.kc-fly__bonus {
+  position: absolute;
+  transform: translate(-50%, 0);
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1.5px solid #fff;
+  background: linear-gradient(90deg, #7c3aed, #d97706);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 17px;
+  white-space: nowrap;
+  animation: kc-earn 1.25s ease-out 0.08s both;
+}
+
+/* ---- Kualitas ✨ Super: 1 item emas berkilau di keranjang → kantong ---- */
+.kc-super {
+  position: absolute;
+  left: 50%;
+  top: -6%;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0;
+  pointer-events: none;
+}
+.kc-super::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin-top: -17px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 236, 140, 0.95), rgba(255, 196, 40, 0.45) 45%, transparent 70%);
+  animation: kc-super-halo 1.2s ease-in-out infinite;
+}
+@keyframes kc-super-halo {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+.kc-super__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: -4px;
+  padding: 2px;
+  border-radius: 50%;
+  border: 2px solid #fff6c8;
+  background: radial-gradient(circle at 35% 30%, #fff3b0, #ffc93c 55%, #d18b00);
+  box-shadow: 0 0 0 1.5px #c27c00, 0 0 9px rgba(255, 190, 30, 0.95);
+  line-height: 0;
+  animation: kc-super-glow 1.2s ease-in-out infinite;
+}
+.kc-super__item::after {
+  content: '✦';
+  position: absolute;
+  right: -5px;
+  top: -6px;
+  color: #fff3b0;
+  font-size: 10px;
+  line-height: 1;
+  text-shadow: 0 0 4px #ffb300;
+  animation: kc-twinkle 0.9s ease-in-out infinite;
+}
+.kc-super__tag {
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1px solid #fff;
+  background: linear-gradient(#ffd34d, #e0a100);
+  color: #5c3a00;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 12px;
+  white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+@keyframes kc-super-glow {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.08);
+  }
+}
+@keyframes kc-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.7) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15) rotate(20deg);
+  }
+}
+.kc-bag__item.is-super .kc-bag__glyph {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff3b0, #ffc93c 55%, #d18b00);
+  box-shadow: 0 0 0 1.5px #c27c00, 0 0 8px rgba(255, 190, 30, 0.95);
+}
+.kc-bag__item.is-super::after {
+  content: '✨';
+  position: absolute;
+  right: -7px;
+  top: -8px;
+  font-size: 11px;
+  line-height: 1;
+  animation: kc-twinkle 0.9s ease-in-out infinite;
+}
+/* kilau emas saat item Super mendarat: cincin box-shadow (overflow tinta → tidak pernah menambah area gulir layar) */
+.kc-bag__item.is-super.is-new .kc-bag__glyph {
+  animation: kc-super-burst 0.75s ease-out 0.4s both;
+}
+@keyframes kc-super-burst {
+  from {
+    box-shadow: 0 0 0 1.5px #c27c00, 0 0 0 0 rgba(255, 226, 110, 0.95);
+  }
+  to {
+    box-shadow: 0 0 0 1.5px #c27c00, 0 0 0 20px rgba(255, 200, 40, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kc-super__item,
+  .kc-super::before,
+  .kc-super__item::after,
+  .kc-bag__item.is-super::after,
+  .kc-combo {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   v1.25 — warga sekadar melintas di jalan belakang antrean (Mode Etalase)
+   · animasi transform murni (tanpa setState per frame) · di atas latar, di bawah pelanggan
+   ========================================================================== */
+.kc-passers {
+  /* v1.27: berada DI DALAM .kc-scene (urutan DOM: lanskap belakang → warga → semak/pagar/jalan depan → rona) */
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.kc-passer {
+  position: absolute;
+  left: 0;
+  line-height: 0;
+  opacity: 0.92;
+  filter: saturate(0.8) brightness(0.96);
+  animation-name: kc-pass;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  will-change: transform;
+}
+@keyframes kc-pass {
+  from {
+    transform: translate3d(var(--px0), 0, 0);
+  }
+  to {
+    transform: translate3d(var(--px1), 0, 0);
+  }
+}
+.kc-passer[data-dir='l2r'] {
+  --lean: 1.6deg;
+}
+.kc-passer[data-dir='r2l'] {
+  --lean: -1.6deg;
+}
+/* irama langkah warga: --kc-stride dihitung dari kecepatan lintasan (inline), nilai ini cadangan */
+.kc-passer--walk {
+  --kc-stride: 0.96s;
+}
+/* menghadap arah langkah: profil digambar menghadap kanan → dibalik horizontal saat berjalan ke kiri */
+.kc-passer__face {
+  display: block;
+  line-height: 0;
+}
+.kc-passer__face--left {
+  transform: scaleX(-1);
+}
+
+/* ==========================================================================
+   v1.27 — siklus jalan TAMPAK SAMPING (KioskCustomerSprite facing="side" walking)
+   · kioskWalkStride : badan naik-turun tiap telapak menapak + condong ke depan (arah jalan)
+   · kioskSideArm    : lengan dekat & lengan jauh berayun depan–belakang berlawanan dari poros bahu (±30°)
+   · kioskHeadBob    : kepala + rambut/topi/kerudung memantul lembut, sedikit terlambat dari badan
+   · kioskTailSway   : kuncir kuda & juntai kerudung bergoyang mengikuti langkah
+   ========================================================================== */
+.ks--side {
+  --lean: 3.2deg;
+}
+.ks--side .ks-sarm {
+  transform-box: fill-box;
+  /* kotak poros tak terlihat berpusat di bahu → 50% 50% = sendi bahu */
+  transform-origin: 50% 50%;
+}
+.ks--side .ks-ponytail {
+  transform-box: fill-box;
+  transform-origin: 100% 0%;
+}
+.ks--side .ks-hijab-tail {
+  transform-box: fill-box;
+  transform-origin: 70% 0%;
+}
+.ks--side.is-walking .ks-body {
+  animation: kioskWalkStride var(--kc-stride, 0.96s) linear infinite;
+}
+.ks--side.is-walking .ks-sarm--near {
+  animation: kioskSideArm var(--kc-stride, 0.96s) ease-in-out infinite;
+}
+.ks--side.is-walking .ks-sarm--far {
+  animation: kioskSideArmAlt var(--kc-stride, 0.96s) ease-in-out infinite;
+}
+.ks--side.is-walking .ks-head {
+  animation: kioskHeadBob calc(var(--kc-stride, 0.96s) / 2) ease-in-out 70ms infinite;
+}
+.ks--side.is-walking .ks-ponytail,
+.ks--side.is-walking .ks-hijab-tail {
+  animation: kioskTailSway calc(var(--kc-stride, 0.96s) / 2) ease-in-out 120ms infinite;
+}
+@keyframes kioskSideArm {
+  0%,
+  100% {
+    transform: rotate(-30deg);
+  }
+  50% {
+    transform: rotate(30deg);
+  }
+}
+/* lengan jauh = fase berlawanan (saat lengan dekat ke depan, lengan jauh ke belakang) */
+@keyframes kioskSideArmAlt {
+  0%,
+  100% {
+    transform: rotate(30deg);
+  }
+  50% {
+    transform: rotate(-30deg);
+  }
+}
+@keyframes kioskTailSway {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+.kc-moto {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.kc-moto__ride {
+  animation: kc-moto-bob 0.36s ease-in-out infinite;
+}
+@keyframes kc-moto-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ks--side.is-walking .ks-body,
+  .ks--side.is-walking .ks-sarm,
+  .ks--side.is-walking .ks-head,
+  .ks--side.is-walking .ks-ponytail,
+  .ks--side.is-walking .ks-hijab-tail,
+  .kc-moto__ride {
+    animation: none;
+  }
+}

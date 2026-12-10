@@ -468,14 +468,18 @@ export const FIXED_PATH_CELLS: Array<[number, number]> = (() => {
   return cells;
 })();
 
-export const STARTER_SOIL_CELLS: Array<[number, number]> = [
-  [15, 28],
-  [16, 28],
-  [17, 28],
-  [15, 29],
-  [16, 29],
-  [17, 29],
-];
+/**
+ * v1.23 — 12 petak awal (4×3) rapi di kiri jalan setapak utama (x15–18 · z28–30).
+ * Tanah bisa dilalui → semua petak terjangkau dari jalan (16–18, 27), jalan utama (x19) & lorong z31.
+ */
+export const STARTER_SOIL_CELLS: Array<[number, number]> = (() => {
+  const cells: Array<[number, number]> = [];
+  for (let z = 28; z <= 30; z++) for (let x = 15; x <= 18; x++) cells.push([x, z]);
+  return cells;
+})();
+/** v1.23 — target praktik tutorial: beli 6 Wortel + 6 Tomat → tanam, siram & panen 12 petak */
+export const TUT_SEED_GOAL = 6;
+export const TUT_PLOT_GOAL = 12;
 
 export const ROAD = { minZ: 35, maxZ: 38 };
 /**
@@ -497,7 +501,8 @@ export const QUEUE_SLOTS: Array<{ x: number; z: number }> = [
 export const QUEUE_BALLOON_BASE_Y = 2.0;
 export const QUEUE_BALLOON_STEP = 0.24;
 export const NPC_LANE_Z = 37.7;
-export const NPC_SPAWN_XS = [4, 36];
+/** v1.25 — calon pembeli muncul di ujung jalan desa (tepi kiri/kanan peta), lalu berjalan pelan ke antrean */
+export const NPC_SPAWN_XS = [0.5, 39.5];
 
 export const PLAYER_SPAWN_HOME = { x: 19.5, z: 29.5 };
 export const PLAYER_SPAWN_VISIT = { x: 19.5, z: 34.5 };
@@ -577,37 +582,82 @@ export const TOWN_BLOCKED_CELLS: Array<[number, number]> = [
   [33, 20],
 ];
 export type TravelPath = Array<[number, number]>;
+/** v1.26 — kurva laju per leg: 'in' melaju dari diam · 'out' melambat sampai berhenti · 'inOut' · 'trap' (naik–rata–turun, untuk mundur pelan) */
+export type TravelLegEase = 'in' | 'out' | 'inOut' | 'trap';
+/** v1.26 — satu potong rute motor: polyline (tikungan dibulatkan radius r), maju/mundur, porsi waktu & kurva laju */
+export interface TravelLeg {
+  pts: TravelPath;
+  rev?: boolean;
+  frac: number;
+  ease: TravelLegEase;
+  r?: number;
+}
+export type TravelRoute = TravelLeg[];
 /*
- * Geografi tetap: Distrik Pasar Kota ada di sebelah KIRI (-X) kebun.
- *  Kebun → kota : keluar parkiran, belok kiri, melaju ke -X.
- *  Tiba di kota : masuk dari ujung kiri jalan kota (-X) menuju parkiran.
- *  Kota → kebun : keluar parkiran kota, kembali ke ujung kiri (-X) — arah asal.
- *  Tiba di kebun: masuk dari ujung KIRI jalan (-X), menghadap +X, berhenti di parkiran samping gerbang.
+ * Geografi tetap: Distrik Pasar Kota & Distrik Pak Tani ada di sebelah KIRI (-X) kebun.
+ *  Berangkat : motor dimundurkan pelan keluar parkiran sambil ekornya diayun ke kanan (+X) → berhenti →
+ *              melaju maju ke kiri (-X) dengan belokan halus ke lajur kiri jalan (lajur arah barat).
+ *  Tiba      : masuk dari ujung kiri jalan (-X) di lajur arah timur, belok halus masuk parkiran, berhenti.
+ * Arah hadap selalu = singgung lintasan (mundur: + π), konvensi atan2(dx, dz) yang sama dengan jalan kaki.
  */
-// Jalur motor dipendekkan ke bagian jalan yang terlihat kamera: motor melaju santai (±8–10 unit/dtk),
-// layar transisi menutup sisanya.
-export const FARM_DEPART_PATH: TravelPath = [
-  [16, 34.5],
-  [15.4, 37.4],
-  [1, 37.4],
-];
-export const TOWN_ARRIVE_PATH: TravelPath = [
-  [-6, 25.4],
-  [5.5, 25.4],
-  [5.5, 22.3],
-];
-export const TOWN_DEPART_PATH: TravelPath = [
-  [5.5, 22.3],
-  [4.9, 25.4],
-  [-6, 25.4],
-];
-export const FARM_ARRIVE_PATH: TravelPath = [
-  [1, 37.4],
-  [15.4, 37.4],
-  [16, 34.5],
-];
+/** durasi mundur keluar parkiran & melaju (ms) — total tetap 2,1 dtk seperti sebelumnya (jadwal layar transisi tidak berubah) */
+export const TRAVEL_BACKOUT_MS = 900;
+export const TRAVEL_DRIVE_MS = 1200;
+const BACKOUT_FRAC = TRAVEL_BACKOUT_MS / (TRAVEL_BACKOUT_MS + TRAVEL_DRIVE_MS);
+/** arah gerak (heading) motor di akhir ayunan mundur: ekor ke kanan (+X) → setelah berhenti, hadap ke barat sedikit ke selatan */
+const BACKOUT_END_MOTION = Math.atan2(1, -0.17);
+const departRoute = (park: { x: number; z: number }, parkHeading: number, pre: number, radius: number, laneZ: number, exitX: number): TravelRoute => {
+  // mundur: lurus sejauh `pre` (berlawanan arah hadap), lalu busur berjari-jari `radius` — ekor motor berayun ke +X
+  // sampai arah geraknya = BACKOUT_END_MOTION (belokan halus, bukan sudut tajam)
+  const rev: TravelPath = [[park.x, park.z]];
+  let a = parkHeading + Math.PI;
+  let x = park.x;
+  let z = park.z;
+  const step = 0.1;
+  for (let d = step; d <= pre + 1e-6; d += step) {
+    x += Math.sin(a) * step;
+    z += Math.cos(a) * step;
+    rev.push([x, z]);
+  }
+  let turn = BACKOUT_END_MOTION - a;
+  while (turn < 0) turn += Math.PI * 2;
+  while (turn > Math.PI * 2) turn -= Math.PI * 2;
+  const n = Math.max(4, Math.ceil((turn * radius) / step));
+  for (let i = 0; i < n; i++) {
+    a += turn / n;
+    x += Math.sin(a) * ((turn * radius) / n);
+    z += Math.cos(a) * ((turn * radius) / n);
+    rev.push([x, z]);
+  }
+  // maju tepat ke arah hadap saat berhenti (= kebalikan arah mundur terakhir) → tanpa lompatan sudut
+  const fx = -Math.sin(a);
+  const fz = -Math.cos(a);
+  const p2: [number, number] = [x + fx * 3.2, z + fz * 3.2];
+  return [
+    { pts: rev, rev: true, frac: BACKOUT_FRAC, ease: 'trap', r: 0.05 },
+    { pts: [[x, z], p2, [p2[0] - 3.4, laneZ], [exitX, laneZ]], frac: 1 - BACKOUT_FRAC, ease: 'in', r: 1.4 },
+  ];
+};
+const arriveRoute = (pts: TravelPath): TravelRoute => [{ pts, frac: 1, ease: 'out', r: 1.45 }];
 /** Arah motor terparkir di kebun = arah segmen terakhir jalur tiba (tanpa lompatan saat berhenti) */
 export const FARM_MOTOR_HEADING = Math.atan2(16 - 15.4, 34.5 - 37.4);
+export const TOWN_MOTOR_HEADING = Math.PI;
+export const DISTRICT_MOTOR_HEADING = Math.PI;
+// Jalur motor dipendekkan ke bagian jalan yang terlihat kamera; layar transisi menutup sisanya.
+// lintasan maju dipendekkan ke bagian jalan yang terlihat (layar transisi menutup sisanya) → laju tetap santai ±8 u/dtk
+export const FARM_DEPART_PATH: TravelRoute = departRoute(FARM_MOTOR, FARM_MOTOR_HEADING, 0.25, 1.0, 37.4, 7);
+export const FARM_ARRIVE_PATH: TravelRoute = arriveRoute([
+  [1, 37.4],
+  [15.4, 37.4],
+  [16, 34.5],
+]);
+// kota: mundur lurus melewati deretan tiang lampu trotoar (z 23,4) dulu, baru berayun
+export const TOWN_DEPART_PATH: TravelRoute = departRoute(TOWN_MOTOR, TOWN_MOTOR_HEADING, 0.8, 0.85, 26.2, -2);
+export const TOWN_ARRIVE_PATH: TravelRoute = arriveRoute([
+  [-6, 25.0],
+  [5.5, 25.0],
+  [5.5, 22.3],
+]);
 
 // ============================================================================
 // Distrik Pertanian Pak Tani (terbuka di Lv. 3; rekrut pekerja Lv. 5) — dipasang di ruang dunia yang sama
@@ -635,16 +685,12 @@ export const DISTRICT_BLOCKED_RECTS: CellRect[] = [
   { minX: 22, maxX: 27, minZ: 20, maxZ: 21 }, // papan rekrutmen & calon pekerja
   { minX: 8, maxX: 8, minZ: 25, maxZ: 25 }, // motor
 ];
-export const DISTRICT_ARRIVE_PATH: TravelPath = [
-  [-6, 28.2],
-  [8.5, 28.2],
+export const DISTRICT_ARRIVE_PATH: TravelRoute = arriveRoute([
+  [-6, 28.0],
+  [8.5, 28.0],
   [8.5, 25.6],
-];
-export const DISTRICT_DEPART_PATH: TravelPath = [
-  [8.5, 25.6],
-  [7.9, 28.2],
-  [-6, 28.2],
-];
+]);
+export const DISTRICT_DEPART_PATH: TravelRoute = departRoute(DISTRICT_MOTOR, DISTRICT_MOTOR_HEADING, 0.3, 1.0, 29.0, 0);
 
 // Titik kerja pekerja di kebun pemain
 export const WORKER_HOME_SPOTS = {
@@ -693,7 +739,11 @@ export const RESERVED_CELLS: Set<number> = (() => {
 // ============================================================================
 // Ekonomi awal
 // ============================================================================
-export const START_COINS = 150;
+/**
+ * v1.23 — modal awal cukup untuk 6 benih Wortel (6×10) + 6 benih Tomat (6×15) = 150 Koin
+ * + cadangan 50 Koin (tidak pernah terkunci walau salah beli 1–2 benih).
+ */
+export const START_COINS = 200;
 export const WATER_MAX = 6;
 export const SPRINKLER_INTERVAL_MS = 4000;
 export const INTERACT_RADIUS = 1.8;
@@ -702,9 +752,8 @@ export const TUTORIAL_REWARD = 100;
 export const TUTORIAL_EXP = 25;
 
 export const createStarterProgress = (): PlayerProgress => {
+  // v1.23: tanpa benih awal — tutorial praktik membeli sendiri 6 Wortel + 6 Tomat di Distrik Pasar Kota
   const seeds = emptyCropCounter();
-  seeds.wortel = 3;
-  seeds.tomat = 2;
   return {
     coins: START_COINS,
     seeds,
@@ -732,7 +781,7 @@ export const createStarterProgress = (): PlayerProgress => {
       harvester: { hired: false, active: true, speedLevel: 1 },
     },
     workerSeedPref: 'auto',
-    flags: { inviteSent: false, workerTutorialDone: false, districtVisited: false, harvesterInviteSent: false, balaiMailSent: false },
+    flags: { inviteSent: false, workerTutorialDone: false, districtVisited: false, harvesterInviteSent: false, balaiMailSent: false, hasSeenKioskCounterTutorial: false },
     goldenHarvest: emptyCropCounter(),
     eggs: 0,
     fertilizer: { subur: 0, emas: 0 },

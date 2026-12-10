@@ -20,6 +20,7 @@ import { MailModal, QuestModal } from './ui/MailQuestModals';
 import { BulkClearModal } from './ui/BulkClearModal';
 import { DistrictGuide, FastTravelModal, HireWorkerModal, WorkersModal } from './ui/DistrictModals';
 import { FeatureGuideModal } from './ui/FeatureGuideModal';
+import { KioskCounterModal } from './ui/KioskCounterModal';
 import { SpotlightOverlay } from './ui/SpotlightOverlay';
 import { startFeatureGuideDirector } from './systems/FeatureGuides';
 
@@ -102,6 +103,8 @@ export default function App() {
       <FloatingTextLayer />
       {screen === 'PLAYING' && <DistrictGuide />}
       {screen === 'PLAYING' && <TutorialOverlay />}
+      {/* v1.18 — Mode Etalase Kios: overlay layar penuh di atas <Canvas> (dunia 3D tetap terpasang) */}
+      <KioskCounterModal />
       <PauseModal />
       <SettingsModal />
       <HowToPlayModal />

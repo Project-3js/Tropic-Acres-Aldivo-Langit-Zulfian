@@ -5,7 +5,10 @@ import type { NpcState } from '../types/game';
 // Lintasan NPC pelanggan berbasis waktu (pose = fungsi dari fase & waktu),
 // sehingga render per-frame tidak perlu menulis state React.
 // ============================================================================
-export const NPC_SPEED = 2.1; // unit per detik
+/** v1.26 — langkah santai calon pembeli (1,4–1,7 unit/dtk) dari ujung jalan tanah ke antrean kios */
+export const NPC_SPEED = 1.55; // unit per detik
+/** pelanggan baru masuk antrean (WAITING) bila jaraknya ke titik antrean < 0,35 unit */
+export const NPC_QUEUE_REACH = 0.35;
 export const NPC_SPAWN_MS = 600;
 export const NPC_SERVED_MS = 1400;
 export const NPC_PATIENCE_MS = 150000;
@@ -123,4 +126,17 @@ export const npcPose = (npc: NpcState, now: number, out: NpcPose): NpcPose => {
       break;
   }
   return out;
+};
+
+const reachPose: NpcPose = { x: 0, z: 0, dirX: 0, dirZ: 1, moving: false, jump: 0, appear: 1 };
+/**
+ * v1.26 — calon pembeli benar-benar sampai di titik antrean depan kios (jarak < 0,35 unit) — baru boleh masuk
+ * antrean aktif & memesan. Pengaman: perjalanan selesai menurut waktu juga dihitung sampai.
+ */
+export const npcReachedQueue = (npc: NpcState, now: number): boolean => {
+  if (npc.phase !== 'WALKING_TO_SLOT') return false;
+  if (now - npc.phaseStartedAt >= arriveDurationMs(npc)) return true;
+  npcPose(npc, now, reachPose);
+  const slot = QUEUE_SLOTS[npc.slot];
+  return Math.hypot(reachPose.x - slot.x, reachPose.z - slot.z) < NPC_QUEUE_REACH;
 };

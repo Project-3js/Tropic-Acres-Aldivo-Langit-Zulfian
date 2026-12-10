@@ -14,10 +14,14 @@ import { cameraRuntime, focusOnPlayer, holdRuntime, inputRuntime, playerRuntime,
 export const useGameLoops = (): void => {
   useEffect(() => {
     let nextWander = 0;
+    let tick = 0;
     const fast = window.setInterval(() => {
       const st = useGameStore.getState();
+      tick += 1;
       if (st.screen === 'PLAYING') {
         st.refreshInteraction();
+        // v1.24: tiap 0,5 dtk — target langkah hitungan bisa terpenuhi tanpa aksi (tanaman matang sendiri, hujan, …)
+        if (tick % 5 === 0 && st.tutorial.active && !st.traveling) st.tutorialCheck();
         if (st.tutorial.active && st.tutorial.step === 'MOVE' && playerRuntime.traveled > 2) st.tutorialEvent('moved');
         if (st.tutorial.active && !st.traveling) {
           if (st.tutorial.step === 'GO_TO_MOTORBIKE' && st.location === 'town') st.tutorialEvent('arrived_town');
@@ -112,7 +116,7 @@ export const useKeyboardControls = (): void => {
       const m = st.modals;
       const blocking =
         m.pause || m.settings || m.visit || m.howToPlay || m.newGame || m.seedPicker || m.research || m.seedShop || m.upgradeShop ||
-        m.mail || m.quests || m.bulkClear || m.fastTravel || m.hireWorker || m.workers ||
+        m.mail || m.quests || m.bulkClear || m.fastTravel || m.hireWorker || m.workers || m.kioskCounter ||
         st.plantGesture !== null || st.recap !== null || st.levelUps.length > 0 || st.traveling;
       switch (e.code) {
         case 'Space':
@@ -138,7 +142,8 @@ export const useKeyboardControls = (): void => {
           cameraRuntime.targetZoom = Math.max(20, cameraRuntime.targetZoom / 1.15);
           break;
         case 'Escape':
-          if (m.seedPicker) st.closeModal('seedPicker');
+          if (m.kioskCounter && !m.pause) st.closeKioskCounter();
+          else if (m.seedPicker) st.closeModal('seedPicker');
           else if (m.mail) st.closeModal('mail');
           else if (m.quests) st.closeModal('quests');
           else if (m.bulkClear) st.closeModal('bulkClear');

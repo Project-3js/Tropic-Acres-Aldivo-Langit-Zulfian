@@ -7,7 +7,7 @@ import { guidePrimary, skipActiveGuide, useGuideView, type GuideView } from '../
 //  • Posisi dibaca dari getBoundingClientRect tiap frame (rAF), DOM ditulis hanya bila berubah.
 //  • Lapisan pointer-events: none → target yang disorot tetap bisa diketuk; hanya kartu yang menerima sentuhan.
 //  • Kartu otomatis pindah ke sisi layar yang kosong (tidak menutupi target/label) & tidak terpotong tepi layar.
-//  • TANPA backdrop-blur, TANPA <Html> drei, TANPA setState per frame.
+//  • TANPA blur latar (backdrop), TANPA komponen Html drei, TANPA setState per frame.
 // ============================================================================
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -200,7 +200,7 @@ const GuideLayer = ({ view }: { view: GuideView }) => {
           }
           if (view.inModal) {
             // di dalam modal: hindari menutupi tombol/tab lain (pemain tetap bisa memakai modal tanpa menutup kartu)
-            const modal = el?.closest('.modal-card') ?? document.querySelector('.modal-card');
+            const modal = el?.closest('.modal-card, .kc') ?? document.querySelector('.modal-card, .kc'); // v1.18: + Mode Etalase Kios
             if (modal) {
               const ctrls = modal.querySelectorAll('button, [role="tab"], input, select');
               const lim = Math.min(ctrls.length, 48);

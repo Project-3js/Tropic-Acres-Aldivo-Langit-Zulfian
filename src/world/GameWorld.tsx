@@ -10,6 +10,7 @@ import { CameraRig } from './CameraRig';
 import { CropsAndObstacles } from './CropsAndObstacles';
 import { FarmStructures } from './FarmStructures';
 import { MarketNPCs } from './MarketNPCs';
+import { FARM_TRAFFIC, RoadTraffic } from './RoadTraffic';
 import { Motorbike } from './Motorbike';
 import { ParticleSystem } from './Particles';
 import { BASE_DPR, PerfMonitor } from './PerfMonitor';
@@ -71,6 +72,7 @@ const FarmScene = memo(() => {
       <FarmStructures farmName={farmName} canopyColorHex={canopy} fenceLevel={fenceLevel} houseTier={houseTier} kioskTier={kioskTier} coopBuilt={coopBuilt} />
       <CropsAndObstacles gridObjects={gridObjects} wilderness={wilderness} fenceLevel={fenceLevel} showDecorTools={decorTools} />
       <MarketNPCs />
+      <RoadTraffic cfg={FARM_TRAFFIC} />
       <FarmWorkers />
       <CoopLife />
       <FarmPet />

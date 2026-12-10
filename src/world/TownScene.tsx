@@ -2,7 +2,8 @@ import { useFrameTask } from '../systems/FrameBus';
 import { type ThreeEvent } from '@react-three/fiber';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { TOWN_MOTOR, TOWN_SHOPS } from '../data/catalog';
+import { TOWN_MOTOR,
+  TOWN_MOTOR_HEADING, TOWN_SHOPS } from '../data/catalog';
 import { useGameStore } from '../store/useGameStore';
 import { hash3 } from '../systems/Wilderness';
 import type { NpcLook } from '../types/game';
@@ -18,6 +19,7 @@ import {
   waterMaterial,
 } from './AssetRegistry';
 import { Motorbike } from './Motorbike';
+import { RoadTraffic, TOWN_ROAD, TOWN_TRAFFIC } from './RoadTraffic';
 import { pushUmbrella } from './Umbrellas';
 import { weatherRuntime } from '../systems/Weather';
 
@@ -57,12 +59,19 @@ const buildTownTexture = (): THREE.CanvasTexture => {
       g.lineTo((37.5 - OX) * PX, (z - OZ) * PX);
       g.stroke();
     }
-    r(OX, 23.7, OX + W, 27.3, '#C9BFAE');
-    r(OX, 24.0, OX + W, 27.0, '#5F6B78');
+    // v1.25 — jalan utama kota diperlebar jadi 2 lajur jelas (barat z 24,75 · timur z 26,55) + marka:
+    // garis tepi putih, garis tengah putus-putus kuning, zebra cross; trotoar/kerb di kedua sisi
+    const R = TOWN_ROAD;
+    r(OX, R.minZ - 0.25, OX + W, R.maxZ + 0.25, '#C9BFAE');
+    r(OX, R.minZ, OX + W, R.maxZ, '#5F6B78');
     g.fillStyle = '#F5F0E1';
-    for (let x = OX; x < OX + W; x += 2) g.fillRect((x - OX) * PX, (25.45 - OZ) * PX, PX * 1.1, PX * 0.12);
-    for (let i = 0; i < 6; i++) r(19 + i * 0.4, 24.1, 19.2 + i * 0.4, 26.9, '#F5F0E1');
-    r(3.4, 19.8, 7.6, 23.7, '#8A96A3');
+    g.fillRect(0, (R.minZ + 0.12 - OZ) * PX, W * PX, 2);
+    g.fillRect(0, (R.maxZ - 0.12 - OZ) * PX - 2, W * PX, 2);
+    g.fillStyle = '#F2C94C';
+    const mid = (R.minZ + R.maxZ) / 2;
+    for (let x = OX; x < OX + W; x += 2) g.fillRect((x - OX) * PX, (mid - 0.06 - OZ) * PX, PX * 1.1, PX * 0.12);
+    for (let i = 0; i < 6; i++) r(19 + i * 0.4, R.minZ + 0.2, 19.2 + i * 0.4, R.maxZ - 0.2, '#F5F0E1');
+    r(3.4, 19.8, 7.6, R.minZ - 0.25, '#8A96A3');
     g.fillStyle = '#FFFFFF';
     for (let x = 3.6; x <= 7.6; x += 1.3) g.fillRect((x - OX) * PX, (19.9 - OZ) * PX, PX * 0.1, PX * 3.6);
     r(2.5, 18.8, 37.5, 19.0, '#C2B59B');
@@ -90,7 +99,14 @@ const TownGround = memo(() => {
     st.tapGround(e.point.x, e.point.z);
   };
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[OX + W / 2, 0.015, OZ + D / 2]} material={mat} onClick={onClick}>
+    <mesh
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={[OX + W / 2, 0.015, OZ + D / 2]}
+      material={mat}
+      onClick={onClick}
+      name="tanah-kota"
+      userData={{ roadRows: [Math.round((TOWN_ROAD.minZ - OZ) * PX), Math.round((TOWN_ROAD.maxZ - OZ) * PX)] }}
+    >
       <planeGeometry args={[W, D]} />
     </mesh>
   );
@@ -114,16 +130,18 @@ TownStatic.displayName = 'TownStatic';
 // ----------------------------------------------------------------------------
 // 7 warga: 1 mesh gabungan per warga, SATU useFrame, jalur waypoint trotoar + lerp
 // ----------------------------------------------------------------------------
-const LANES = [19.7, 20.5, 21.5, 22.7, 28.2, 30.4];
+// v1.25: lajur 28,2 lama menembus air mancur (x 19–21) → dipindah ke plaza selatan (30,4 / 31,0);
+// trotoar utara z 22,5–23,0 kini dipakai warga yang sekadar melintas (RoadTraffic), lajur pembeli 22,2 → 21,95
+const LANES = [19.7, 20.5, 21.5, 21.95, 30.4, 31.0];
 const STOPS = TOWN_SHOPS.map((s) => (s.minX + s.maxX + 1) / 2);
 const LOOKS: NpcLook[] = [
-  { shirt: '#FF6B6B', pants: '#264653', skin: '#F2C9A0', hair: '#2B1B10', hat: 'cap', hatColor: '#2A9D8F' },
-  { shirt: '#4ECDC4', pants: '#3D405B', skin: '#C68642', hair: '#111111', hat: 'none', hatColor: '#FFFFFF' },
-  { shirt: '#FFD93D', pants: '#6D597A', skin: '#E0A87E', hair: '#4A2C17', hat: 'scarf', hatColor: '#E63946' },
-  { shirt: '#6A4C93', pants: '#2B2D42', skin: '#8D5524', hair: '#111111', hat: 'none', hatColor: '#FFFFFF' },
-  { shirt: '#F4A261', pants: '#5E503F', skin: '#F1D3B3', hair: '#C9A66B', hat: 'straw', hatColor: '#FFFFFF' },
-  { shirt: '#90BE6D', pants: '#264653', skin: '#E0A87E', hair: '#2B1B10', hat: 'scarf', hatColor: '#8338EC' },
-  { shirt: '#577590', pants: '#3D405B', skin: '#F2C9A0', hair: '#7B4B2A', hat: 'cap', hatColor: '#F4A261' },
+  { shirt: '#FF6B6B', pants: '#264653', skin: '#F2C9A0', hair: '#2B1B10', hat: 'cap', hatColor: '#2A9D8F', gender: 'male', hairStyle: 'short' },
+  { shirt: '#4ECDC4', pants: '#3D405B', skin: '#C68642', hair: '#111111', hat: 'none', hatColor: '#FFFFFF', gender: 'female', hairStyle: 'ponytail' },
+  { shirt: '#FFD93D', pants: '#6D597A', skin: '#E0A87E', hair: '#4A2C17', hat: 'scarf', hatColor: '#F4A6B8', gender: 'female', hairStyle: 'ponytail' },
+  { shirt: '#6A4C93', pants: '#2B2D42', skin: '#8D5524', hair: '#111111', hat: 'peci', hatColor: '#1C1C1C', gender: 'male', hairStyle: 'short' },
+  { shirt: '#F4A261', pants: '#5E503F', skin: '#F1D3B3', hair: '#C9A66B', hat: 'straw', hatColor: '#E8C25A', gender: 'male', hairStyle: 'short' },
+  { shirt: '#90BE6D', pants: '#264653', skin: '#E0A87E', hair: '#2B1B10', hat: 'scarf', hatColor: '#CDB4DB', gender: 'female', hairStyle: 'ponytail' },
+  { shirt: '#577590', pants: '#3D405B', skin: '#F2C9A0', hair: '#7B4B2A', hat: 'none', hatColor: '#FFFFFF', gender: 'female', hairStyle: 'bob' },
 ];
 
 export interface TownWalker {
@@ -207,8 +225,9 @@ export const TownScene = memo(() => (
   <group>
     <TownGround />
     <TownStatic />
-    <Motorbike scene="town" x={TOWN_MOTOR.x} z={TOWN_MOTOR.z} heading={Math.PI} />
+    <Motorbike scene="town" x={TOWN_MOTOR.x} z={TOWN_MOTOR.z} heading={TOWN_MOTOR_HEADING} />
     <TownAmbientNPCs />
+    <RoadTraffic cfg={TOWN_TRAFFIC} />
   </group>
 ));
 TownScene.displayName = 'TownScene';

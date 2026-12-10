@@ -1,7 +1,8 @@
 import { type ThreeEvent } from '@react-three/fiber';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { DISTRICT_CANDIDATE_SPOTS, DISTRICT_MOTOR, DISTRICT_PAKTANI } from '../data/catalog';
+import { DISTRICT_CANDIDATE_SPOTS, DISTRICT_MOTOR,
+  DISTRICT_MOTOR_HEADING, DISTRICT_PAKTANI } from '../data/catalog';
 import { WORKERS, WORKER_ORDER, workerUnlocked } from '../data/workers';
 import { useGameStore } from '../store/useGameStore';
 import { useFrameTask } from '../systems/FrameBus';
@@ -23,6 +24,7 @@ import {
   vertexMaterial,
 } from './AssetRegistry';
 import { Motorbike } from './Motorbike';
+import { DISTRICT_ROAD, DISTRICT_TRAFFIC, RoadTraffic } from './RoadTraffic';
 import { pushUmbrella } from './Umbrellas';
 
 // ============================================================================
@@ -64,17 +66,30 @@ const buildDistrictTexture = (): THREE.CanvasTexture => {
       const z = 12 + hash3(i, 2, 5) * 14.6;
       g.fillRect((x - OX) * PX, (z - OZ) * PX, 2 + hash3(i, 3, 5) * 3, 2);
     }
-    // jalan tanah (motor datang dari kiri)
-    r(OX, 27, 34, 29.4, '#C9A06A');
-    g.fillStyle = 'rgba(140,100,60,0.35)';
-    for (let x = OX; x < 34; x += 0.5) {
-      g.fillRect((x - OX) * PX, (27.7 - OZ) * PX, PX * 0.35, 2);
-      g.fillRect((x - OX) * PX, (28.7 - OZ) * PX, PX * 0.35, 2);
+    // v1.26 — jalan TANAH desa alami (tanpa garis putih/marka apa pun — marka hanya di Distrik Pasar Kota):
+    // bahu tanah terang di kedua tepi (pejalan kaki), bagian tengah lebih gelap & aus bekas lintasan motor
+    // (kiri/kanan, TANPA mobil di area Pak Tani), alur ban samar bergelombang, tepi memudar ke halaman
+    const R = DISTRICT_ROAD;
+    r(OX, R.minZ, OX + W, R.maxZ, '#CDB283');
+    r(OX, R.minZ + 0.55, OX + W, R.maxZ - 0.55, '#C9A26C');
+    r(OX, R.minZ + 0.85, OX + W, R.maxZ - 0.85, '#C39963');
+    g.fillStyle = 'rgba(150,104,62,0.16)';
+    for (let i = 0; i < 90; i++) {
+      const x = OX + hash3(i, 11, 7) * W;
+      const z = R.minZ + 0.7 + hash3(i, 12, 7) * (R.maxZ - R.minZ - 1.4);
+      g.beginPath();
+      g.ellipse((x - OX) * PX, (z - OZ) * PX, PX * (0.4 + hash3(i, 13, 7) * 0.9), PX * (0.1 + hash3(i, 14, 7) * 0.12), 0, 0, Math.PI * 2);
+      g.fill();
     }
-    r(6, 26.6, 34, 27, '#CDB283');
-    // parkir motor berkerikil + garis putih
+    g.fillStyle = 'rgba(130,92,55,0.3)';
+    for (let x = OX; x < OX + W; x += 0.25) {
+      g.fillRect((x - OX) * PX, (28.0 + Math.sin(x * 0.9) * 0.06 - OZ) * PX, PX * 0.3, 2);
+      g.fillRect((x - OX) * PX, (29.0 + Math.sin(x * 0.8 + 1.3) * 0.06 - OZ) * PX, PX * 0.3, 2);
+    }
+    r(6, 26.6, 34, R.minZ, '#CDB283');
+    // parkir motor berkerikil + bingkai batu (bukan marka putih)
     r(7, 24.2, 10.4, 27, '#B9B2A4');
-    g.fillStyle = '#F5F0E1';
+    g.fillStyle = '#9C9384';
     g.fillRect((7.1 - OX) * PX, (24.3 - OZ) * PX, PX * 3.2, 2);
     g.fillRect((7.1 - OX) * PX, (24.3 - OZ) * PX, 2, PX * 2.6);
     g.fillRect((10.3 - OX) * PX, (24.3 - OZ) * PX, 2, PX * 2.6);
@@ -113,7 +128,15 @@ const DistrictGround = memo(() => {
     st.tapGround(e.point.x, e.point.z);
   };
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[OX + W / 2, 0.015, OZ + D / 2]} material={mat} onClick={onClick}>
+    <mesh
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={[OX + W / 2, 0.015, OZ + D / 2]}
+      material={mat}
+      onClick={onClick}
+      name="tanah-distrik"
+      // baris piksel badan jalan di tekstur (untuk tes otomatis: tidak boleh ada marka putih)
+      userData={{ roadRows: [Math.round((DISTRICT_ROAD.minZ - OZ) * PX), Math.round((DISTRICT_ROAD.maxZ - OZ) * PX)] }}
+    >
       <planeGeometry args={[W, D]} />
     </mesh>
   );
@@ -283,7 +306,8 @@ export const PakTaniDistrictScene = memo(() => (
     {WORKER_ORDER.map((role, i) => (
       <Candidate key={role} role={role} index={i} />
     ))}
-    <Motorbike scene="district" x={DISTRICT_MOTOR.x} z={DISTRICT_MOTOR.z} heading={Math.PI} />
+    <Motorbike scene="district" x={DISTRICT_MOTOR.x} z={DISTRICT_MOTOR.z} heading={DISTRICT_MOTOR_HEADING} />
+    <RoadTraffic cfg={DISTRICT_TRAFFIC} />
   </group>
 ));
 PakTaniDistrictScene.displayName = 'PakTaniDistrictScene';

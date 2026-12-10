@@ -2,7 +2,7 @@ import { useFrameTask } from '../systems/FrameBus';
 
 import { useRef } from 'react';
 import * as THREE from 'three';
-import { DISTRICT_CANDIDATE_SPOTS, DISTRICT_MOTOR, DISTRICT_PAKTANI, FARM_MOTOR, FARM_MOTOR_HEADING, PAK_TANI_SPOT, TOWN_MOTOR } from '../data/catalog';
+import { DISTRICT_CANDIDATE_SPOTS, DISTRICT_MOTOR, DISTRICT_MOTOR_HEADING, DISTRICT_PAKTANI, FARM_MOTOR, FARM_MOTOR_HEADING, PAK_TANI_SPOT, TOWN_MOTOR, TOWN_MOTOR_HEADING } from '../data/catalog';
 import { WORKER_ORDER } from '../data/workers';
 import { weatherRuntime } from '../systems/Weather';
 import { workerRuntime } from '../systems/WorkerRuntime';
@@ -11,7 +11,7 @@ import { useGameStore } from '../store/useGameStore';
 import { objectMapOf } from '../systems/FarmIndex';
 import { npcPose, type NpcPose } from '../systems/NpcPaths';
 import { playerRuntime } from '../systems/runtime';
-import { travelPose, travelRuntime, type TravelPose } from '../systems/Travel';
+import { makeTravelPose, travelPose, travelRuntime } from '../systems/Travel';
 import { BLOB_GEO, BLOB_MAT, NO_RAYCAST } from './AssetRegistry';
 import { townWalkers } from './TownScene';
 import { chickenRuntime } from './FarmLife';
@@ -23,7 +23,7 @@ const tmp = new THREE.Object3D();
 
 let blobMesh: THREE.InstancedMesh | null = null;
 let blobN = 0;
-const ride: TravelPose = { x: 0, z: 0, heading: 0, t: 0, hop: 0 };
+const ride = makeTravelPose();
 const pose: NpcPose = { x: 0, z: 0, dirX: 0, dirZ: 1, moving: false, jump: 0, appear: 1 };
 const put = (x: number, y: number, z: number, sx: number, sz: number, ry = 0) => {
   const mesh = blobMesh;
@@ -65,7 +65,7 @@ export const BlobShadows = () => {
       put(p.x, y, p.z, 0.9, 0.9);
     }
     if (district) {
-      motor('district', DISTRICT_MOTOR.x, DISTRICT_MOTOR.z, Math.PI);
+      motor('district', DISTRICT_MOTOR.x, DISTRICT_MOTOR.z, DISTRICT_MOTOR_HEADING);
       put(DISTRICT_PAKTANI.x, 0.04, DISTRICT_PAKTANI.z, 0.85, 0.85);
       for (let i = 0; i < WORKER_ORDER.length; i++) {
         if (st.progress.workers[WORKER_ORDER[i]].hired) continue;
@@ -100,7 +100,7 @@ export const BlobShadows = () => {
         }
       }
     } else {
-      motor('town', TOWN_MOTOR.x, TOWN_MOTOR.z, Math.PI);
+      motor('town', TOWN_MOTOR.x, TOWN_MOTOR.z, TOWN_MOTOR_HEADING);
       if (!weatherRuntime.heavy) for (let i = 0; i < townWalkers.length; i++) put(townWalkers[i].x, 0.04, townWalkers[i].z, 0.75, 0.75);
     }
     mesh.count = blobN;

@@ -3,12 +3,14 @@ import { useFrameTask } from '../systems/FrameBus';
 import { memo, useMemo, useRef } from 'react';
 import type * as THREE from 'three';
 import { useGameStore } from '../store/useGameStore';
-import { npcPose, type NpcPose } from '../systems/NpcPaths';
+import { NPC_SPEED, npcPose, type NpcPose } from '../systems/NpcPaths';
 import { NO_RAYCAST, getNpcMergedGeometry, vertexMaterial } from './AssetRegistry';
 import { pushUmbrella } from './Umbrellas';
 
 // Pelanggan kios: 1 mesh gabungan per NPC (1 draw call) + SATU useFrame untuk semua.
 // Animasi: jalan bergoyang (waddle), lompat senang saat dilayani.
+const STEP_RATE = 10 * (NPC_SPEED / 2.1);
+
 export const MarketNPCs = memo(() => {
   const npcs = useGameStore((s) => s.npcs);
   const meshes = useRef(new Map<string, THREE.Mesh>());
@@ -34,7 +36,8 @@ export const MarketNPCs = memo(() => {
       f += d * (1 - Math.exp(-dt * 10));
       facing.current.set(n.id, f);
       let ph = phase.current.get(n.id) ?? Math.random() * 10;
-      if (pose.moving) ph += dt * 10;
+      // irama langkah sebanding laju jalan (v1.26: 1,55 u/dtk → ±2,4 langkah/dtk, tidak terlihat meluncur)
+      if (pose.moving) ph += dt * STEP_RATE;
       phase.current.set(n.id, ph);
       const sw = pose.moving ? Math.sin(ph) : 0;
       m.position.set(pose.x, pose.jump + (pose.moving ? Math.abs(sw) * 0.05 : Math.sin(t * 2 + ph) * 0.01), pose.z);

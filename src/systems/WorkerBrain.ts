@@ -322,6 +322,13 @@ const sellerTick = (s: GameStore, w: WorkerRt, visible: boolean): void => {
     setStatus(w, '⏸️ Kios ditutup pemilik hari ini', 'pause');
     return;
   }
+  // v1.18 — Mode Etalase Kios terbuka: Joko TIDAK menyelesaikan pesanan diam-diam di belakang layar
+  // (pelanggan #1 tak tiba-tiba hilang); ia membantu mengisi meja kemasan pemain. Etalase ditutup → jualan otomatis lagi.
+  if (useGameStore.getState().modals.kioskCounter) {
+    w.cooldown = 0;
+    setStatus(w, '🧺 Membantu bungkus di etalase', 'none');
+    return;
+  }
   if (w.cooldown > 0) return;
   if (useGameStore.getState().workerServe()) {
     w.sinceAct = 0;

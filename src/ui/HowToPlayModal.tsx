@@ -48,6 +48,12 @@ const TIPS: Array<{ icon: ReactNode; title: string; text: string; tint: string }
     text: 'Ketuk BUKA/TUTUP di jam Top Bar untuk membuka atau menutup kios. Kios tutup otomatis pukul 19:00 — tutup lebih awal lalu tidur untuk menyudahi hari lebih cepat.',
     tint: '#FFF1DA',
   },
+  {
+    icon: <ShoppingBasket size={22} />,
+    title: 'Mode Etalase Kios',
+    text: 'Dekati Kios → Jaga Kios: ambil Kantong Plastik, ketuk keranjang yang dipesan, lalu BUNGKUS. Layani cepat → ⚡ Combo (Tip s.d. +25%); item ✨ Super +20%.',
+    tint: '#F2F9E4',
+  },
   { icon: <Wrench size={22} />, title: 'Level & Upgrade', text: 'Naik level membuka benih baru. Di Bengkel: upgrade karakter & Upgrade Bangunan (Rumah/Kios Tier 2 di Lv. 4, Tier 3 di Lv. 7).', tint: '#F6EBDD' },
   {
     icon: <Axe size={22} />,
@@ -71,7 +77,7 @@ const GLOSSARY: Array<{ icon: ReactNode; name: string; text: string }> = [
     name: 'Jam & Kios',
     text: 'Jam 24 jam. Tombol hijau BUKA / merah TUTUP = status kios (06:00–18:59) — ketuk untuk membuka/menutup. Tidur bisa kapan saja, juga siang hari.',
   },
-  { icon: <CloudRain size={18} />, name: 'Cuaca', text: 'Ikon di jam. Hujan menyiram seluruh kebun otomatis; hujan deras membuat warga tetap di rumah.' },
+  { icon: <CloudRain size={18} />, name: 'Cuaca', text: 'Ikon di jam. Hujan menyiram kebun. Kios: sore cerah ramai, mendung borongan, hujan Tip +15%, hujan deras tutup.' },
   { icon: <CoinIcon size={18} />, name: 'Koin', text: 'Untuk benih, upgrade karakter, perluas lahan, bersihkan lahan & rekrut pekerja.' },
   { icon: <Droplets size={18} />, name: 'Air', text: 'Isi ember di Sumur. Tiap siraman memakai 1 air.' },
   { icon: <ShoppingBasket size={18} />, name: 'Keranjang', text: 'Isi/kapasitas panen (naik tiap level & dengan upgrade Rumah). Penuh = jual dulu di kios. Ketuk untuk rinciannya.' },

@@ -252,6 +252,8 @@ export interface GameFlags {
   harvesterInviteSent: boolean;
   /** v1.9 — surat "Balai Tani: Toko Pupuk, Hewan & Kandang" (Lv. 3) sudah dikirim */
   balaiMailSent: boolean;
+  /** v1.23 — panduan interaktif 3 langkah di Mode Etalase Kios sudah selesai / dilewati */
+  hasSeenKioskCounterTutorial: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -353,6 +355,10 @@ export type TutorialStep =
   | 'TOUR_CONTROLS'
   // praktik gameplay interaktif
   | 'MOVE'
+  // v1.26 — langsung setelah bergerak: buka Surat dari Pak Tani → tekan tombol Riset → baru naik motor ke Pasar Kota
+  | 'READ_MAIL'
+  | 'OPEN_RESEARCH'
+  // (langkah lama — hanya untuk save lama, dipetakan ulang saat dimuat)
   | 'OPEN_MAIL_QUEST'
   | 'MARKET_RESEARCH'
   | 'GO_TO_MOTORBIKE'
@@ -360,7 +366,11 @@ export type TutorialStep =
   | 'RETURN_HOME_MOTORBIKE'
   | 'INTERACTIVE_PLANT'
   | 'INTERACTIVE_WATER'
+  // v1.23 — panen semua petak dulu, baru buka kios & layani pelanggan pertama (HARVEST_AND_SELL)
+  | 'HARVEST_CROPS'
   | 'HARVEST_AND_SELL'
+  // v1.25/1.26 — setelah penjualan pertama: cek Tugas Harian (sebelum Buka/Tutup Kios & Tidur)
+  | 'CHECK_QUESTS'
   // v1.14 — sorot tombol BUKA/TUTUP di jam: tutup kios sekarang ATAU lanjut berkebun bebas sampai 19:00
   | 'KIOSK_CHOICE'
   | 'SLEEP_NEXT_DAY'
@@ -378,11 +388,16 @@ export interface TutorialState {
   freeFarm: boolean;
   /** v1.14 — kios ditutup manual saat fase bebas → tawarkan tidur sekarang / tetap bebas sampai 19:00 */
   freeFarmPrompt: boolean;
+  /** v1.23 — hitungan petak yang sudah dipanen di langkah HARVEST_CROPS (Dipanen: X/12) */
+  harvested: number;
+  /** v1.24 — hitungan KUMULATIF siraman di langkah Siram (Disiram: X/12) — sama dengan angka di UI */
+  watered: number;
 }
 
 export type TutorialEvent =
   | 'tour_next'
   | 'quests_opened'
+  | 'mail_opened'
   | 'moved'
   | 'research_opened'
   | 'arrived_town'
@@ -390,6 +405,7 @@ export type TutorialEvent =
   | 'returned_home'
   | 'planted'
   | 'watered'
+  | 'harvested'
   | 'sold'
   | 'kiosk_closed'
   | 'slept';
@@ -455,13 +471,22 @@ export interface NpcOrder {
   extra?: { cropId: ProduceId; qty: number };
 }
 
+export type NpcGender = 'male' | 'female';
+/** v1.21 — gaya rambut (terlihat bila tanpa topi/kerudung): laki-laki pendek rapi · perempuan kuncir kuda / sebahu / cepol */
+export type NpcHairStyle = 'short' | 'ponytail' | 'bob' | 'bun';
+
 export interface NpcLook {
   shirt: string;
   pants: string;
   skin: string;
   hair: string;
-  hat: 'none' | 'cap' | 'straw' | 'scarf' | 'chef' | 'sunhat';
+  /** scarf = kerudung/hijab (perempuan) · peci = peci hitam (v1.21, laki-laki) */
+  hat: 'none' | 'cap' | 'straw' | 'scarf' | 'chef' | 'sunhat' | 'peci';
   hatColor: string;
+  /** v1.21 — jenis kelamin (sinkron dengan nama: Pak/Mas/Bang ↔ laki-laki · Bu/Mbak/Kak ↔ perempuan) */
+  gender?: NpcGender;
+  /** v1.21 — gaya rambut */
+  hairStyle?: NpcHairStyle;
   /** v1.9 — kacamata hitam (Turis Tropis VIP) */
   glasses?: boolean;
   /** v1.9 — motif kemeja bunga (Turis Tropis VIP) / celemek koki (Chef) */
@@ -484,6 +509,10 @@ export interface NpcState {
   turnX?: number;
   /** v1.9 — Pelanggan VIP (pesanan borongan 2 jenis, bayar 1,8×) */
   vip?: 'chef' | 'tourist';
+  /** v1.21 — nama tetap pelanggan (gender sesuai `look.gender`) */
+  name?: string;
+  /** v1.21 — sisi datang di etalase (= sisi jalan tempat muncul di dunia 3D) */
+  entrySide?: 'left' | 'right';
 }
 
 export type InteractionKind =
@@ -507,7 +536,9 @@ export type InteractionKind =
   | 'town_chat'
   | 'talk_paktani'
   | 'pet'
-  | 'eggs';
+  | 'eggs'
+  // v1.18 — "Jaga Kios" / "Bantu Jaga": membuka Mode Etalase Kios (menggantikan Layani/Buka Kios di dekat kios)
+  | 'kiosk_counter';
 
 /** Peta tempat sebuah aksi kontekstual berlaku */
 export type InteractionScope = 'farm' | 'town' | 'visit' | 'district';
@@ -586,7 +617,46 @@ export type ModalId =
   | 'bulkClear'
   | 'fastTravel'
   | 'hireWorker'
-  | 'workers';
+  | 'workers'
+  // v1.18 — Mode Etalase Kios (overlay layar penuh di atas dunia 3D)
+  | 'kioskCounter';
+
+/**
+ * v1.18 — Mode Etalase Kios: isi meja kemasan hanya "reservasi" (stok keranjang baru berkurang saat diserahkan
+ * lewat penjualan resmi `serveCustomer`). Tidak disimpan ke save.
+ */
+export interface KioskCounterState {
+  /** pelanggan aktif (id NPC berstatus WAITING) */
+  activeId: string | null;
+  /** v1.19 — Kantong Plastik sudah ditaruh di Meja Bungkus (wajib sebelum memasukkan item) */
+  bag: boolean;
+  /** isi meja kemasan untuk pelanggan aktif */
+  packed: Partial<Record<ProduceId, number>>;
+  /** item terakhir yang dimasukkan Joko (efek kilau) — 'bag' = Joko mengambilkan Kantong Plastik */
+  jokoFx: { id: ProduceId | 'bag'; at: number } | null;
+  /** jumlah item yang sudah dibantu Joko sejak etalase dibuka */
+  jokoCount: number;
+  /** v1.23 — item ✨ Super (emas) di kantong: maks. 1 per komoditas, +20% harga item tersebut */
+  superIds: ProduceId[];
+  /** penjualan terakhir dari etalase (animasi koin terbang) */
+  /** v1.21 `items` = isi kantong yang diserahkan (untuk animasi ikat & serah) */
+  lastSale: {
+    earn: number;
+    tip: number;
+    exp: number;
+    at: number;
+    name: string;
+    vip: boolean;
+    npcId: string;
+    items: Partial<Record<ProduceId, number>>;
+    /** v1.23 — Combo Layanan Kilat (streak & bonus Koin) + Bonus Panen Super */
+    streak: number;
+    comboPct: number;
+    combo: number;
+    superBonus: number;
+    superIds: ProduceId[];
+  } | null;
+}
 
 export interface DecorUIState {
   tab: DecorTab;

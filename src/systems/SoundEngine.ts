@@ -91,6 +91,22 @@ class SoundEngineImpl {
     }
   }
 
+  /**
+   * v1.23 — jalur SFX untuk modul suara lain (kioskSfx): konteks + gain SFX (mengikuti volume SFX & Bisukan)
+   * + buffer derau. null bila audio belum dibuka oleh gesture pengguna / tidak tersedia.
+   */
+  sfxBus(): { ctx: AudioContext; out: GainNode; noise: AudioBuffer } | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxGain || !this.noiseBuffer) return null;
+    if (ctx.state === 'suspended') void ctx.resume();
+    return { ctx, out: this.sfxGain, noise: this.noiseBuffer };
+  }
+
+  /** sedang dibisukan / volume SFX 0 → modul lain bisa melewati penjadwalan node sama sekali */
+  sfxSilent(): boolean {
+    return this.volumes.muted || this.volumes.sfx <= 0;
+  }
+
   setVolumes(bgm: number, sfx: number, muted: boolean): void {
     this.volumes = { bgm, sfx, muted };
     this.applyVolumes();

@@ -17,7 +17,6 @@ import {
   CROP_ORDER,
   COOP_RECT,
   basketCapacity,
-  orderFulfillable,
   cellIndex,
   inMap,
   isInsideFence,
@@ -41,6 +40,8 @@ export interface InteractionContext {
   visitFarm: FarmData | null;
   progress: PlayerProgress;
   npcs: NpcState[];
+  /** v1.18 — tutorial utama berjalan (Joko belum ikut jaga) */
+  tutorial?: { active: boolean; step?: string };
 }
 
 type Candidate = Omit<Interaction, 'scope' | 'key'>;
@@ -144,17 +145,15 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
     if (dMotor <= R + 0.2) tier0.push({ d: dMotor, it: make('ride_motor', 'Naik Motor', true, FARM_MOTOR.x, FARM_MOTOR.z, -8) });
     const dKiosk = rectDistance(KIOSK_RECT, px, pz);
     if (dKiosk <= R) {
+      // v1.18 — satu tombol "Jaga Kios" (atau "Bantu Jaga" bila Joko aktif) membuka Mode Etalase Kios.
+      // Label = "<judul> · <sub-teks>" (sub-teks: jumlah pelanggan antre / status kios)
       const night = !isKioskHours(ctx.clockMinutes);
       const open = ctx.progress.kioskOpen && !night;
-      const waiting = ctx.npcs.filter((n) => n.phase === 'WAITING');
-      if (open && waiting.length > 0) {
-        const canServe = waiting.some((n) => orderFulfillable(ctx.progress, n.order));
-        tier0.push({ d: dKiosk, it: make('serve', 'Layani Pelanggan', canServe, 23.5, 35, -6) });
-      } else if (night) {
-        tier0.push({ d: dKiosk, it: make('kiosk_toggle', 'Kios buka pukul 06:00', false, 23.5, 35, -9) });
-      } else {
-        tier0.push({ d: dKiosk, it: make('kiosk_toggle', open ? 'Tutup Kios' : 'Buka Kios', true, 23.5, 35, -9) });
-      }
+      const waiting = ctx.npcs.filter((n) => n.phase === 'WAITING').length;
+      const seller = ctx.progress.workers.seller;
+      const title = seller.hired && seller.active && !ctx.tutorial?.active ? 'Bantu Jaga' : 'Jaga Kios';
+      const sub = waiting > 0 ? `${waiting} pelanggan menunggu` : night ? 'Tutup · buka 06:00' : open ? 'Menunggu pelanggan' : 'Kios tutup';
+      tier0.push({ d: dKiosk, it: make('kiosk_counter', `${title} · ${sub}`, true, 23.5, 35, -6) });
     }
     // v1.9: Kandang Ayam — ambil telur
     if (farm.coopBuilt) {
@@ -204,6 +203,11 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
       bestScore = d - dot * 0.35 - 0.25;
     }
   }
+  // v1.24: tutorial langkah Siram belum 12/12 → tanaman KERING di dekat pemain diutamakan di atas Panen
+  // (tanaman yang keburu matang tidak "terpanen tak sengaja" sebelum petak lain sempat disiram)
+  const waterFirst = !isVisit && !!ctx.tutorial?.active && ctx.tutorial.step === 'INTERACTIVE_WATER';
+  let bestWater: Candidate | null = null;
+  let bestWaterScore = Infinity;
   for (let z = cz - 2; z <= cz + 2; z++) {
     for (let x = cx - 2; x <= cx + 2; x++) {
       if (!inMap(x, z)) continue;
@@ -213,6 +217,13 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
       if (d > R) continue;
       const dot = d > 0.01 ? ((wx - px) * fx + (wz - pz) * fz) / d : 1;
       const score = d - dot * 0.35;
+      if (waterFirst && score < bestWaterScore) {
+        const o = objMap.get(cellIndex(x, z));
+        if (o && o.type === 'soil' && o.crop && !o.crop.isWatered && cropProgress(o.crop, now) < 1) {
+          bestWater = make('water', `Tahan Siram (${ctx.progress.water})`, ctx.progress.water > 0, wx, wz, cellIndex(x, z));
+          bestWaterScore = score;
+        }
+      }
       if (score >= bestScore) continue;
       const idx = cellIndex(x, z);
       const obj = objMap.get(idx);
@@ -247,5 +258,5 @@ const resolveFarm = (ctx: InteractionContext, px: number, pz: number): Candidate
       }
     }
   }
-  return best;
+  return waterFirst && bestWater ? bestWater : best;
 };

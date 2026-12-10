@@ -8,7 +8,7 @@ import { useGameStore } from '../store/useGameStore';
 import { gridOccupancy } from '../systems/GridOccupancy';
 import { cameraRuntime, holdRuntime, inputRuntime, playerRuntime, type ActionAnim } from '../systems/runtime';
 import { SoundEngine } from '../systems/SoundEngine';
-import { travelPose, travelRuntime, type TravelPose } from '../systems/Travel';
+import { makeTravelPose, motorLean, travelPose, travelRuntime } from '../systems/Travel';
 import { NO_RAYCAST, PLAYER_PALETTE, getFarmerGeometry, getFarmerUpperGeometry, getPakTaniMergedGeometry, vertexMaterial, type FarmerPalette } from './AssetRegistry';
 
 // ============================================================================
@@ -273,7 +273,7 @@ export const PlayerCharacter = () => {
   const walkPhase = useRef(0);
   const yRef = useRef(0);
   const stuck = useRef(0);
-  const ride = useMemo<TravelPose>(() => ({ x: 0, z: 0, heading: 0, t: 0, hop: 0 }), []);
+  const ride = useMemo(() => makeTravelPose(), []);
 
   useFrameTask((state, rawDt) => {
     const rig = rigRef.current;
@@ -284,7 +284,7 @@ export const PlayerCharacter = () => {
     const rt = playerRuntime;
     const nowP = performance.now();
     const m = st.modals;
-    const modalOpen = m.pause || m.settings || m.visit || m.howToPlay || m.newGame || m.research || m.seedShop || m.upgradeShop;
+    const modalOpen = m.pause || m.settings || m.visit || m.howToPlay || m.newGame || m.research || m.seedShop || m.upgradeShop || m.kioskCounter;
 
     // Naik motor: duduk di jok, kamera mengikuti motor
     if (travelRuntime.active) {
@@ -292,8 +292,10 @@ export const PlayerCharacter = () => {
       const h = ride.heading;
       rt.pos.set(ride.x, 0, ride.z);
       rt.facing = h;
-      root.position.set(ride.x - Math.sin(h) * 0.18, 0.42 + ride.hop, ride.z - Math.cos(h) * 0.18);
-      root.rotation.set(0, h, 0);
+      // duduk di jok (sedikit di belakang titik tengah motor) & ikut miring bersama motor di tikungan
+      const roll = motorLean(ride);
+      root.position.set(ride.x - Math.sin(h) * 0.18 - Math.cos(h) * Math.sin(roll) * 0.42, 0.42 + ride.hop, ride.z - Math.cos(h) * 0.18 + Math.sin(h) * Math.sin(roll) * 0.42);
+      root.rotation.set(0, h, roll);
       rig.basket.visible = true;
       animateFarmer(rig, state.clock.elapsedTime, 0, false, 'none', 0);
       rig.legL.rotation.set(-1.25, 0, 0.12);

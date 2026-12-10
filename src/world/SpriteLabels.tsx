@@ -233,6 +233,52 @@ const vipBalloonMaterial = (a: ProduceId, qa: number, b: ProduceId, qb: number, 
     if (canFulfill) drawCheck(ctx, 470, 40, 24);
   });
 
+/** v1.23 — pesanan kombinasi pelanggan biasa (mis. Wortel + Tomat di hari pertama): gaya balon biasa, tanpa lencana VIP */
+const comboBalloonMaterial = (a: ProduceId, qa: number, b: ProduceId, qb: number, canFulfill: boolean) =>
+  getLabelMaterial(`c23:${a}:${qa}:${b}:${qb}:${canFulfill}`, BALLOON_W, BALLOON_H, (ctx) => {
+    const border = canFulfill ? '#16A34A' : '#7C4A21';
+    roundRect(ctx, 10, 10, 492, 140, 40);
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fill();
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = border;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(226, 146);
+    ctx.lineTo(256, 186);
+    ctx.lineTo(286, 146);
+    ctx.closePath();
+    ctx.fillStyle = border;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(236, 142);
+    ctx.lineTo(256, 168);
+    ctx.lineTo(276, 142);
+    ctx.closePath();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fill();
+    const item = (crop: ProduceId, qty: number, x: number) => {
+      ctx.beginPath();
+      ctx.arc(x + 40, 80, 44, 0, Math.PI * 2);
+      ctx.fillStyle = canFulfill ? '#DCFCE7' : '#F6EEDC';
+      ctx.fill();
+      drawCropIcon(ctx, crop, x + 2, 42, 76);
+      ctx.fillStyle = canFulfill ? '#15803D' : '#7C4A21';
+      ctx.font = `900 62px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`×${qty}`, x + 88, 84);
+    };
+    item(a, qa, 30);
+    ctx.fillStyle = '#7C4A21';
+    ctx.font = `900 46px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('+', 236, 82);
+    item(b, qb, 262);
+    if (canFulfill) drawCheck(ctx, 470, 40, 24);
+  });
+
 const vipThanksMaterial = () =>
   getLabelMaterial('thanks_vip9', BALLOON_W, BALLOON_H, (ctx) => {
     roundRect(ctx, 30, 22, 452, 112, 40);
@@ -307,7 +353,9 @@ const NpcBalloonSprite = memo(({ npc, playMode, register }: { npc: NpcState; pla
         : thanksMaterial()
       : npc.vip && extra
         ? vipBalloonMaterial(crop, npc.order.qty, extra.cropId, extra.qty, canFulfill)
-        : balloonMaterial(crop, npc.order.qty, canFulfill, isTrend);
+        : extra
+          ? comboBalloonMaterial(crop, npc.order.qty, extra.cropId, extra.qty, canFulfill)
+          : balloonMaterial(crop, npc.order.qty, canFulfill, isTrend);
   return (
     <sprite
       ref={(s) => register(npc.id, s)}

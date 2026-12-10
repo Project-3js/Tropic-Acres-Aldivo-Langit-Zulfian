@@ -3,6 +3,7 @@ import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { FENCE_LEVELS, FIXED_PATH_CELLS, GRID_SIZE, isInsideFence } from '../data/catalog';
+import { FARM_ROAD } from './RoadTraffic';
 import { useGameStore } from '../store/useGameStore';
 import { cameraRuntime, decorRuntime, envRuntime, playerRuntime } from '../systems/runtime';
 import { hash3 } from '../systems/Wilderness';
@@ -103,26 +104,67 @@ const buildGroundTexture = (level: FenceLevel): THREE.CanvasTexture => {
   return tex;
 };
 
+/**
+ * v1.26 — jalan TANAH pedesaan alami Kebun Kita z 35–40,45 (tanpa marka/garis putih apa pun):
+ *  tepi utara  : antrean & jalur pembeli kios (tanah padat)
+ *  tengah      : tanah lebih gelap & aus bekas lintasan motor (kiri ← / kanan →), alur ban samar bergelombang
+ *  tepi selatan: jalur pejalan kaki, tanah lebih terang · tepi jalan memudar ke rumput (tanpa garis lurus)
+ *  Marka jalan (garis putih/kuning, zebra) HANYA ada di Distrik Pasar Kota.
+ */
+const ROAD_TEX_H = 128;
+const roadY = (z: number) => ((z - FARM_ROAD.minZ) / (FARM_ROAD.maxZ - FARM_ROAD.minZ)) * ROAD_TEX_H;
 const buildRoadTexture = (): THREE.CanvasTexture => {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
-  canvas.height = 64;
+  canvas.height = ROAD_TEX_H;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#D9B382';
-    ctx.fillRect(0, 0, 512, 64);
-    for (let i = 0; i < 900; i++) {
+    // dasar tanah: gradasi lembut utara → selatan (tanpa batas lajur yang tegas)
+    const grad = ctx.createLinearGradient(0, 0, 0, ROAD_TEX_H);
+    grad.addColorStop(0, '#D2AC78');
+    grad.addColorStop(0.08, '#DDB988');
+    grad.addColorStop(0.5, '#D6AF7B');
+    grad.addColorStop(0.62, '#CFA56F');
+    grad.addColorStop(0.86, '#DEBF8F');
+    grad.addColorStop(1, '#CFAE7C');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, ROAD_TEX_H);
+    // bercak tanah aus (lebih gelap) di bagian yang sering dilalui motor
+    for (let i = 0; i < 70; i++) {
       const x = Math.random() * 512;
-      const y = Math.random() * 64;
-      ctx.fillStyle = Math.random() < 0.5 ? 'rgba(170,125,80,0.25)' : 'rgba(255,240,210,0.3)';
-      ctx.fillRect(x, y, 2 + Math.random() * 3, 1 + Math.random() * 2);
+      const y = roadY(37.9 + Math.random() * 1.7);
+      ctx.fillStyle = 'rgba(150,104,62,0.14)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 10 + Math.random() * 26, 2.5 + Math.random() * 4, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.fillStyle = 'rgba(160,115,70,0.22)';
-    ctx.fillRect(0, 22, 512, 4);
-    ctx.fillRect(0, 40, 512, 4);
-    ctx.fillStyle = '#C79E6B';
-    ctx.fillRect(0, 0, 512, 3);
-    ctx.fillRect(0, 61, 512, 3);
+    // kerikil & butiran tanah
+    for (let i = 0; i < 1700; i++) {
+      const x = Math.random() * 512;
+      const y = Math.random() * ROAD_TEX_H;
+      ctx.fillStyle = Math.random() < 0.5 ? 'rgba(160,115,72,0.28)' : 'rgba(255,240,210,0.32)';
+      ctx.fillRect(x, y, 1.5 + Math.random() * 3, 1 + Math.random() * 1.8);
+    }
+    // alur ban motor: dua jejak samar bergelombang (bukan garis lurus)
+    ctx.strokeStyle = 'rgba(128,88,52,0.26)';
+    ctx.lineWidth = 2.2;
+    [38.3, 39.2].forEach((z, k) => {
+      ctx.beginPath();
+      for (let x = 0; x <= 512; x += 8) {
+        const y = roadY(z) + Math.sin((x / 512) * Math.PI * 6 + k * 1.7) * 1.4 + Math.sin((x / 512) * Math.PI * 22 + k) * 0.5;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    });
+    // tepi jalan memudar ke rumput: rumpun rumput kecil di kedua tepi
+    for (let i = 0; i < 140; i++) {
+      const north = i % 2 === 0;
+      const x = Math.random() * 512;
+      const y = north ? Math.random() * 5 : ROAD_TEX_H - Math.random() * 5;
+      ctx.fillStyle = Math.random() < 0.5 ? 'rgba(110,160,70,0.55)' : 'rgba(130,175,80,0.45)';
+      ctx.fillRect(x, y - 1.5, 2 + Math.random() * 4, 3);
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -374,8 +416,8 @@ export const FarmGround = memo(({ fenceLevel, decor }: { fenceLevel: FenceLevel;
         <planeGeometry args={[GRID_SIZE, GRID_SIZE]} />
         <meshLambertMaterial map={groundTex} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[20, 0.012, 37]} receiveShadow raycast={NO_RAYCAST}>
-        <planeGeometry args={[110, 4]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[20, 0.012, (FARM_ROAD.minZ + FARM_ROAD.maxZ) / 2]} receiveShadow raycast={NO_RAYCAST} name="jalan-kebun">
+        <planeGeometry args={[110, FARM_ROAD.maxZ - FARM_ROAD.minZ]} />
         <meshLambertMaterial map={roadTex} />
       </mesh>
       <OuterForest />

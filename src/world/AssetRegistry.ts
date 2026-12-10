@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildingTier, CropId, CropStage, DecorItemId, NpcLook, ObstacleKind, WorkerRole } from '../types/game';
+import { resolveLook } from '../data/npcProfiles';
 // (impor data katalog untuk builder v1.2 berada di bawah file)
 
 // ============================================================================
@@ -1894,21 +1895,37 @@ export const getFarmerGeometry = (pal: FarmerPalette): CharacterGeometrySet => {
   return set;
 };
 
-const npcLookKey = (look: NpcLook): string =>
-  `${look.shirt}|${look.pants}|${look.skin}|${look.hair}|${look.hat}|${look.hatColor}|${look.glasses ? 'g' : ''}|${look.outfit ?? ''}`;
+const npcLookKey = (raw: NpcLook): string => {
+  const look = resolveLook(raw);
+  return `${look.shirt}|${look.pants}|${look.skin}|${look.hair}|${look.hat}|${look.hatColor}|${look.glasses ? 'g' : ''}|${look.outfit ?? ''}|${look.gender}|${look.hairStyle}`;
+};
 
-export const getNpcGeometry = (look: NpcLook): CharacterGeometrySet => {
-  const key = `npc:${npcLookKey(look)}`;
+export const getNpcGeometry = (raw: NpcLook): CharacterGeometrySet => {
+  const key = `npc:${npcLookKey(raw)}`;
   const hit = charCache.get(key);
   if (hit) return hit;
+  // v1.21: profil terpusat — gender & gaya rambut sama persis dengan ilustrasi 2D di etalase
+  const look = resolveLook(raw);
+  const female = look.gender === 'female';
   const head = headParts(look.skin, look.hair);
+  if (female && look.hat !== 'scarf') {
+    // bulu mata tipis (penanda wajah perempuan)
+    head.push(P(box(0.05, 0.014, 0.01), '#1E1E1E', [-0.135, 0.105, 0.225], [0, 0, 0.45]));
+    head.push(P(box(0.05, 0.014, 0.01), '#1E1E1E', [0.135, 0.105, 0.225], [0, 0, -0.45]));
+  }
   if (look.hat === 'cap') {
     head.push(P(sph(0.275, 12, 8, ), look.hatColor, [0, 0.07, -0.02], undefined, [1, 0.75, 1]));
     head.push(P(box(0.3, 0.03, 0.2), look.hatColor, [0, 0.1, 0.25]));
   } else if (look.hat === 'straw') {
     head.push(P(cone(0.45, 0.28, 12), '#E8C25A', [0, 0.26, 0]));
   } else if (look.hat === 'scarf') {
+    // kerudung/hijab: menutup kepala & leher (wajah tetap terbuka) — juntaian di dada ada di bagian torso
     head.push(P(sph(0.28, 12, 10), look.hatColor, [0, 0.04, -0.05], undefined, [1.02, 1, 0.98]));
+    head.push(P(cyl(0.2, 0.25, 0.2, 12), look.hatColor, [0, -0.22, -0.02]));
+  } else if (look.hat === 'peci') {
+    // peci hitam
+    head.push(P(cyl(0.235, 0.245, 0.15, 12), look.hatColor, [0, 0.25, -0.02], [-0.06, 0, 0]));
+    head.push(P(cyl(0.23, 0.23, 0.02, 12), '#2E2E2E', [0, 0.33, -0.025], [-0.06, 0, 0]));
   } else if (look.hat === 'chef') {
     // v1.9 VIP Chef: topi koki putih tinggi menggembung
     head.push(P(cyl(0.25, 0.25, 0.16, 6), '#FFFFFF', [0, 0.25, -0.02]));
@@ -1920,10 +1937,23 @@ export const getNpcGeometry = (look: NpcLook): CharacterGeometrySet => {
     // v1.9 VIP Turis: topi pantai lebar + pita merah muda
     head.push(P(cyl(0.52, 0.54, 0.03, 6), look.hatColor, [0, 0.17, 0], [0.1, 0, 0]));
     head.push(P(cyl(0.22, 0.27, 0.18, 6), look.hatColor, [0, 0.27, -0.01]));
-    head.push(P(openCyl(0.272, 0.272, 0.055, 6), '#FF6B9A', [0, 0.215, -0.01]));
-    head.push(P(ico(0.06, 0), '#FFE066', [0.24, 0.24, 0.06]));
-  } else {
-    head.push(P(sph(0.1, 8, 6), look.hair, [0, 0.2, -0.18]));
+    head.push(P(openCyl(0.272, 0.272, 0.055, 6), female ? '#FF6B9A' : '#2B2D42', [0, 0.215, -0.01]));
+    if (female) head.push(P(ico(0.06, 0), '#FFE066', [0.24, 0.24, 0.06]));
+    if (female && look.hairStyle === 'ponytail') head.push(P(sph(0.095, 8, 6), look.hair, [0.25, -0.12, -0.2], undefined, [0.72, 1.7, 0.72]));
+  } else if (look.hat === 'none' && female) {
+    if (look.hairStyle === 'ponytail') {
+      // kuncir kuda menjuntai di sisi kanan-belakang (terlihat dari depan, sama dengan ilustrasi 2D) + ikat rambut merah muda
+      head.push(P(sph(0.1, 8, 6), look.hair, [-0.2, -0.04, 0.02], undefined, [0.55, 1.25, 0.8]));
+      head.push(P(sph(0.085, 8, 6), look.hair, [0.14, 0.13, -0.22]));
+      head.push(P(sph(0.095, 8, 6), look.hair, [0.25, -0.1, -0.2], undefined, [0.72, 1.75, 0.72]));
+      head.push(P(ico(0.04, 0), '#FF6B9A', [0.18, 0.08, -0.22]));
+    } else if (look.hairStyle === 'bob') {
+      head.push(P(sph(0.29, 12, 8), look.hair, [0, -0.04, -0.07], undefined, [1.06, 0.95, 0.92]));
+      head.push(P(sph(0.11, 8, 6), look.hair, [-0.22, -0.1, 0.02], undefined, [0.7, 1.3, 1]));
+      head.push(P(sph(0.11, 8, 6), look.hair, [0.22, -0.1, 0.02], undefined, [0.7, 1.3, 1]));
+    } else {
+      head.push(P(sph(0.1, 8, 6), look.hair, [0, 0.2, -0.18]));
+    }
   }
   if (look.glasses) {
     // kacamata hitam
@@ -1936,6 +1966,12 @@ export const getNpcGeometry = (look: NpcLook): CharacterGeometrySet => {
     P(cyl(0.21, 0.23, 0.12, 12), look.pants, [0, 0.04, 0]),
     P(cyl(0.08, 0.1, 0.06, 8), look.skin, [0, 0.45, 0]),
   ];
+  if (look.hat === 'scarf') {
+    // juntaian kerudung menutup bahu & menjuntai rapi di dada (depan & belakang)
+    torso.push(P(cyl(0.15, 0.25, 0.16, 12), look.hatColor, [0, 0.42, 0]));
+    torso.push(P(sph(0.17, 10, 6), look.hatColor, [0, 0.3, 0.13], undefined, [1.05, 1.0, 0.5]));
+    torso.push(P(sph(0.16, 8, 6), look.hatColor, [0, 0.32, -0.12], undefined, [1.05, 0.9, 0.45]));
+  }
   if (look.outfit === 'apron') {
     // celemek koki + syal merah di leher + kancing ganda
     torso.push(P(box(0.3, 0.36, 0.03), '#F7F7F7', [0, 0.16, 0.215], [-0.08, 0, 0]));
@@ -1956,7 +1992,7 @@ export const getNpcGeometry = (look: NpcLook): CharacterGeometrySet => {
     ];
     spots.forEach(([x, y, z, c]) => torso.push(P(ico(0.035, 0), c, [x, y, z], undefined, [1, 1, 0.45])));
     torso.push(P(box(0.12, 0.12, 0.03), '#6B4423', [0.1, 0.31, 0.2], [0, 0, 0.1]));
-  } else {
+  } else if (look.hat !== 'scarf') {
     torso.push(P(box(0.1, 0.1, 0.02), '#FFFFFF', [0.08, 0.3, 0.205]));
   }
   const arm: Part[] = [
@@ -2030,28 +2066,26 @@ export const makeSignTexture = (lines: SignLine[], bg: string, w = 512, h = 192)
 export interface MotorGeometrySet {
   body: THREE.BufferGeometry;
   wheel: THREE.BufferGeometry;
+  /** v1.26 — rangka tanpa setang (setang + garpu + lampu depan berbelok terpisah) */
+  frame: THREE.BufferGeometry;
+  /** v1.26 — setang, garpu depan, lampu & spion; titik putar = sumbu kemudi (z 0,48 lokal motor) */
+  steer: THREE.BufferGeometry;
 }
+/** sumbu kemudi motor (z lokal) = posisi roda depan */
+export const MOTOR_STEER_Z = 0.48;
+export const MOTOR_WHEEL_Z = 0.48;
+export const MOTOR_WHEEL_RADIUS = 0.22;
 let motorCache: MotorGeometrySet | null = null;
 export const getMotorGeometry = (): MotorGeometrySet => {
   if (motorCache) return motorCache;
   const teal = '#2A9D8F';
-  const body: Part[] = [
+  const frameParts: Part[] = [
     P(box(0.34, 0.08, 0.62), '#4B5563', [0, 0.32, 0]),
     P(box(0.4, 0.3, 0.56), teal, [0, 0.5, -0.26]),
     P(box(0.42, 0.06, 0.6), '#FFFFFF', [0, 0.36, -0.26]),
     P(box(0.33, 0.09, 0.52), '#5D4037', [0, 0.69, -0.23]),
     P(box(0.38, 0.58, 0.12), teal, [0, 0.58, 0.36], [-0.28, 0, 0]),
     P(box(0.22, 0.07, 0.34), teal, [0, 0.52, 0.5]),
-    P(cyl(0.03, 0.03, 0.52, 6), '#9CA3AF', [0, 0.86, 0.44], [-0.32, 0, 0]),
-    P(cyl(0.024, 0.024, 0.62, 6), '#1F2937', [0, 1.1, 0.52], [0, 0, Math.PI / 2]),
-    P(cyl(0.035, 0.035, 0.1, 6), '#111827', [0.3, 1.1, 0.52], [0, 0, Math.PI / 2]),
-    P(cyl(0.035, 0.035, 0.1, 6), '#111827', [-0.3, 1.1, 0.52], [0, 0, Math.PI / 2]),
-    P(sph(0.075, 10, 8), '#FFE082', [0, 1.0, 0.62]),
-    P(box(0.16, 0.12, 0.1), teal, [0, 1.0, 0.56]),
-    P(box(0.03, 0.18, 0.03), '#1F2937', [0.22, 1.2, 0.5]),
-    P(box(0.03, 0.18, 0.03), '#1F2937', [-0.22, 1.2, 0.5]),
-    P(sph(0.045, 6, 5), '#CFD8DC', [0.22, 1.3, 0.5]),
-    P(sph(0.045, 6, 5), '#CFD8DC', [-0.22, 1.3, 0.5]),
     P(box(0.42, 0.04, 0.32), '#6B7280', [0, 0.76, -0.62]),
     P(box(0.38, 0.22, 0.3), '#C08850', [0, 0.89, -0.62]),
     P(sph(0.07, 7, 5), '#FF8A1F', [-0.1, 1.03, -0.6]),
@@ -2060,13 +2094,29 @@ export const getMotorGeometry = (): MotorGeometrySet => {
     P(cyl(0.04, 0.05, 0.38, 6), '#9CA3AF', [0.17, 0.3, -0.46], [Math.PI / 2, 0, 0]),
     P(box(0.06, 0.06, 0.06), '#E63946', [0, 0.62, -0.56]),
   ];
+  // bagian kemudi, dibuat relatif terhadap sumbu kemudi (z − 0,48) agar bisa diputar di tempat
+  const sz = (z: number) => z - MOTOR_STEER_Z;
+  const steerParts = (dz: (z: number) => number): Part[] => [
+    P(cyl(0.03, 0.03, 0.52, 6), '#9CA3AF', [0, 0.86, dz(0.44)], [-0.32, 0, 0]),
+    P(cyl(0.024, 0.024, 0.62, 6), '#1F2937', [0, 1.1, dz(0.52)], [0, 0, Math.PI / 2]),
+    P(cyl(0.035, 0.035, 0.1, 6), '#111827', [0.3, 1.1, dz(0.52)], [0, 0, Math.PI / 2]),
+    P(cyl(0.035, 0.035, 0.1, 6), '#111827', [-0.3, 1.1, dz(0.52)], [0, 0, Math.PI / 2]),
+    P(sph(0.075, 10, 8), '#FFE082', [0, 1.0, dz(0.62)]),
+    P(box(0.16, 0.12, 0.1), teal, [0, 1.0, dz(0.56)]),
+    P(box(0.03, 0.18, 0.03), '#1F2937', [0.22, 1.2, dz(0.5)]),
+    P(box(0.03, 0.18, 0.03), '#1F2937', [-0.22, 1.2, dz(0.5)]),
+    P(sph(0.045, 6, 5), '#CFD8DC', [0.22, 1.3, dz(0.5)]),
+    P(sph(0.045, 6, 5), '#CFD8DC', [-0.22, 1.3, dz(0.5)]),
+  ];
   motorCache = {
-    body: mergeParts(body),
+    body: mergeParts([...frameParts, ...steerParts((z) => z)]),
     wheel: mergeParts([
-      P(cyl(0.22, 0.22, 0.12, 14), '#1F2937', [0, 0, 0], [0, 0, Math.PI / 2]),
+      P(cyl(MOTOR_WHEEL_RADIUS, MOTOR_WHEEL_RADIUS, 0.12, 14), '#1F2937', [0, 0, 0], [0, 0, Math.PI / 2]),
       P(cyl(0.1, 0.1, 0.135, 10), '#CBD5E1', [0, 0, 0], [0, 0, Math.PI / 2]),
       P(box(0.14, 0.03, 0.3), '#94A3B8', [0, 0, 0]),
     ]),
+    frame: mergeParts(frameParts),
+    steer: mergeParts(steerParts(sz)),
   };
   return motorCache;
 };
@@ -3251,3 +3301,119 @@ export const getBuntingGeometry = (kioskTier: BuildingTier): THREE.BufferGeometr
     g.computeBoundingSphere();
     return g;
   });
+
+// ============================================================================
+// v1.25 — Lalu lintas jalan: motor bebek + pengendara berhelm, sedan & pick-up pasar (low-poly, 1 mesh/kendaraan).
+// Semua menghadap +X (rotation.y = 0 → melaju ke +X; π → ke −X). Roda & lampu = InstancedMesh terpisah (lihat RoadTraffic).
+// ============================================================================
+export const MOTOR_VARIANTS = [
+  { body: '#E63946', helmet: '#FFFFFF', shirt: '#2A9D8F', pants: '#264653', skin: '#E0A87E' },
+  { body: '#1D6FB8', helmet: '#FFD93D', shirt: '#F4A261', pants: '#3D405B', skin: '#C68642' },
+  { body: '#2B2D42', helmet: '#E76F51', shirt: '#90BE6D', pants: '#2B2D42', skin: '#8D5524' },
+  { body: '#F4D35E', helmet: '#1D3557', shirt: '#FF6B9A', pants: '#264653', skin: '#F1C27D' },
+] as const;
+/** titik roda motor (x, y) — roda di lajur tengah z = 0 */
+export const MOTOR_WHEELS: Array<[number, number, number]> = [
+  [0.43, 0.2, 0],
+  [-0.43, 0.2, 0],
+];
+export const MOTOR_WHEEL_R = 0.2;
+export const MOTOR_LAMPS: Array<[number, number, number]> = [[0.47, 0.84, 0]];
+
+export const getTrafficMotorGeometry = (variant: number): THREE.BufferGeometry =>
+  cached(`traffic_motor_${variant}`, () => {
+    const v = MOTOR_VARIANTS[variant % MOTOR_VARIANTS.length];
+    return mergeParts([
+      // bodi skuter / motor bebek
+      P(box(0.58, 0.08, 0.3), '#3A3A3A', [0.02, 0.3, 0]),
+      P(box(0.46, 0.3, 0.34), v.body, [-0.22, 0.46, 0]),
+      P(box(0.46, 0.09, 0.3), '#2B2B2B', [-0.2, 0.66, 0]),
+      P(box(0.13, 0.52, 0.36), v.body, [0.3, 0.52, 0], [0, 0, -0.32]),
+      P(box(0.26, 0.06, 0.24), v.body, [0.43, 0.38, 0], [0, 0, 0.25]),
+      P(cyl(0.035, 0.035, 0.42), '#555555', [0.38, 0.74, 0], [0, 0, -0.32]),
+      P(box(0.06, 0.05, 0.52), '#333333', [0.43, 0.94, 0]),
+      P(box(0.06, 0.1, 0.14), '#FFF3B0', [0.46, 0.84, 0]),
+      P(box(0.05, 0.06, 0.12), '#D62828', [-0.46, 0.55, 0]),
+      // pengendara berhelm
+      P(box(0.42, 0.12, 0.3), v.pants, [-0.06, 0.76, 0]),
+      P(box(0.12, 0.34, 0.1), v.pants, [0.12, 0.55, 0.11]),
+      P(box(0.12, 0.34, 0.1), v.pants, [0.12, 0.55, -0.11]),
+      P(box(0.24, 0.44, 0.34), v.shirt, [-0.16, 1.02, 0], [0, 0, -0.12]),
+      P(box(0.34, 0.08, 0.08), v.shirt, [0.12, 1.06, 0.19], [0, 0, -0.35]),
+      P(box(0.34, 0.08, 0.08), v.shirt, [0.12, 1.06, -0.19], [0, 0, -0.35]),
+      P(sph(0.045), v.skin, [0.33, 0.96, 0.21]),
+      P(sph(0.045), v.skin, [0.33, 0.96, -0.21]),
+      P(sph(0.15), v.skin, [-0.13, 1.36, 0]),
+      P(sph(0.19, 8, 6), v.helmet, [-0.15, 1.42, 0]),
+      P(box(0.05, 0.12, 0.26), '#1E1E1E', [0.02, 1.38, 0]),
+    ]);
+  });
+
+export const CAR_VARIANTS = [
+  { kind: 'sedan', body: '#E63946', roof: '#F1F1F1' },
+  { kind: 'pickup', body: '#2A9D8F', roof: '#2A9D8F' },
+  { kind: 'sedan', body: '#457B9D', roof: '#457B9D' },
+  { kind: 'pickup', body: '#F4A261', roof: '#F4A261' },
+] as const;
+export const CAR_WHEELS: Array<[number, number, number]> = [
+  [0.62, 0.22, 0.44],
+  [0.62, 0.22, -0.44],
+  [-0.62, 0.22, 0.44],
+  [-0.62, 0.22, -0.44],
+];
+export const CAR_WHEEL_R = 0.22;
+export const CAR_LAMPS: Array<[number, number, number]> = [
+  [0.99, 0.47, 0.3],
+  [0.99, 0.47, -0.3],
+];
+
+export const getTrafficCarGeometry = (variant: number): THREE.BufferGeometry =>
+  cached(`traffic_car_${variant}`, () => {
+    const v = CAR_VARIANTS[variant % CAR_VARIANTS.length];
+    const glass = '#2E4A62';
+    const parts: Part[] = [
+      P(box(1.94, 0.36, 0.96), v.body, [0, 0.4, 0]),
+      P(box(0.1, 0.14, 0.92), '#B9BEC4', [0.99, 0.3, 0]),
+      P(box(0.1, 0.14, 0.92), '#B9BEC4', [-0.99, 0.3, 0]),
+      P(box(0.04, 0.1, 0.2), '#FFF3B0', [0.985, 0.47, 0.3]),
+      P(box(0.04, 0.1, 0.2), '#FFF3B0', [0.985, 0.47, -0.3]),
+      P(box(0.04, 0.1, 0.18), '#C1121F', [-0.985, 0.47, 0.32]),
+      P(box(0.04, 0.1, 0.18), '#C1121F', [-0.985, 0.47, -0.32]),
+      P(box(1.7, 0.05, 0.98), '#3A3A3A', [0, 0.23, 0]),
+    ];
+    if (v.kind === 'sedan') {
+      parts.push(
+        P(box(1.02, 0.3, 0.88), glass, [-0.1, 0.73, 0]),
+        P(box(0.96, 0.07, 0.86), v.roof, [-0.12, 0.91, 0]),
+        P(box(0.06, 0.3, 0.86), v.body, [-0.1, 0.73, 0]),
+      );
+    } else {
+      // pick-up pasar: kabin depan + bak terbuka berisi peti buah
+      parts.push(
+        P(box(0.62, 0.36, 0.9), glass, [0.42, 0.76, 0]),
+        P(box(0.6, 0.07, 0.88), v.roof, [0.41, 0.97, 0]),
+        P(box(0.06, 0.36, 0.88), v.body, [0.12, 0.76, 0]),
+        P(box(1.02, 0.08, 0.94), v.body, [-0.47, 0.62, 0.0]),
+        P(box(1.02, 0.18, 0.06), v.body, [-0.47, 0.7, 0.45]),
+        P(box(1.02, 0.18, 0.06), v.body, [-0.47, 0.7, -0.45]),
+        P(box(0.32, 0.22, 0.32), '#C8954C', [-0.66, 0.77, 0.2]),
+        P(box(0.32, 0.22, 0.32), '#B5803E', [-0.3, 0.77, -0.18]),
+        P(sph(0.07), '#FF8A1F', [-0.66, 0.92, 0.2]),
+        P(sph(0.07), '#E8372C', [-0.3, 0.92, -0.18]),
+        P(sph(0.07), '#FFD23F', [-0.62, 0.92, 0.28]),
+      );
+    }
+    return mergeParts(parts);
+  });
+
+/** roda (sumbu putar = Z lokal → berguling saat melaju sepanjang X) */
+export const getTrafficWheelGeometry = (): THREE.BufferGeometry =>
+  cached('traffic_wheel', () =>
+    mergeParts([
+      P(new THREE.CylinderGeometry(1, 1, 0.12, 10), '#1F1F1F', [0, 0, 0], [Math.PI / 2, 0, 0]),
+      P(new THREE.CylinderGeometry(0.45, 0.45, 0.13, 6), '#BFC3C7', [0, 0, 0], [Math.PI / 2, 0, 0]),
+    ]),
+  );
+
+/** pendar lampu depan (sore/malam) — bola kecil tak terpengaruh cahaya */
+export const getTrafficLampGeometry = (): THREE.BufferGeometry => cached('traffic_lamp', () => new THREE.SphereGeometry(0.09, 6, 4));

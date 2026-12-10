@@ -30,8 +30,12 @@ import {
   PLAYER_SPAWN_VISIT,
   QUEUE_SLOTS,
   RESERVED_CELLS,
+  STARTER_SOIL_CELLS,
+  TUT_PLOT_GOAL,
   TOWN_ARRIVE_PATH,
   TOWN_DEPART_PATH,
+  TRAVEL_BACKOUT_MS,
+  TRAVEL_DRIVE_MS,
   TOWN_DISMOUNT,
   TOWN_SHOPS,
   TUTORIAL_EXP,
@@ -48,7 +52,6 @@ import {
   generateTrends,
   isInsideFence,
   makeId,
-  trendPrice,
   unlockedCrops,
   upgradeValue,
   isKioskHours,
@@ -61,22 +64,17 @@ import {
   BUILDING_INFO,
   HOUSE_TIERS,
   basketCapacity,
-  kioskPriceMult,
   kioskSlotCount,
   levelForExp,
   COOP_COST,
   COOP_EGGS_MAX,
   COOP_RECT,
   COOP_UNLOCK_LEVEL,
-  EGG_PRICE,
   FERTILIZERS,
-  GOLD_PRICE_MULT,
-  MARKET_DAY_PRICE_BONUS,
   MARKET_DAY_SPAWN_FACTOR,
   VIP_BONUS_EXP,
   VIP_CHANCE,
   VIP_CHANCE_MARKET,
-  VIP_PAY_MULT,
   VIP_START_DAY,
   inCoopRect,
   isMarketDay,
@@ -114,7 +112,28 @@ import { objectMapOf, rectDistance } from '../systems/FarmIndex';
 import { CELL_BLOCKED, gridOccupancy } from '../systems/GridOccupancy';
 import { resolveInteraction } from '../systems/Interactions';
 import { stopWaterHold } from '../systems/Gestures';
-import { NPC_PATIENCE_MS, NPC_SERVED_MS, NPC_SPAWN_MS, arriveDurationMs, leaveDurationMs } from '../systems/NpcPaths';
+import { NPC_PATIENCE_MS, NPC_SERVED_MS, NPC_SPAWN_MS, leaveDurationMs } from '../systems/NpcPaths';
+import {
+  COMBO_PATIENCE,
+  comboBonusPct,
+  counterQueue,
+  customerName,
+  emptyCounter,
+  fitPacked,
+  nextNeeded,
+  orderQty,
+  packedComplete,
+  packedTotal,
+  patienceLeft,
+  saleQuote,
+  shelfAvailable,
+  superOffered,
+  type SaleExtras,
+} from '../systems/KioskCounter';
+import { kioskSfx } from '../audio/kioskSfx';
+import { makeCustomer } from '../data/npcProfiles';
+import { harvestDone, plantDone, plotStats, seedCostMissing, seedGoal, waterDone } from '../systems/TutorialGoals';
+import { CLOSURE_TEXT, applyBorong, borongExtra, customerSpawnGap } from '../systems/KioskEnv';
 import {
   cameraRuntime,
   emitParticles,
@@ -130,7 +149,7 @@ import { SoundEngine } from '../systems/SoundEngine';
 import { emitGuideEvent } from '../systems/guideEvents';
 import { beginTravel, travelRuntime } from '../systems/Travel';
 import { projectToScreen } from '../systems/ScreenProject';
-import { npcPose, type NpcPose } from '../systems/NpcPaths';
+import { npcPose, npcReachedQueue, type NpcPose } from '../systems/NpcPaths';
 import { getActiveObstacles } from '../systems/Wilderness';
 import type {
   AchievementId,
@@ -160,7 +179,6 @@ import type {
   GridObject,
   Interaction,
   ModalId,
-  NpcLook,
   NpcOrder,
   NpcState,
   PlayerProgress,
@@ -171,6 +189,7 @@ import type {
   ToastTone,
   ReminderBanner,
   ReminderKind,
+  KioskCounterState,
   TutorialEvent,
   TutorialState,
   TutorialStep,
@@ -249,6 +268,14 @@ export interface GameStore {
   toasts: Toast[];
   /** v1.17 — banner pengingat 8 detik (Langsung Praktik / Lewati Semua) */
   reminder: ReminderBanner | null;
+  /** v1.18 — Mode Etalase Kios (isi meja kemasan & pelanggan aktif; terbuka = modals.kioskCounter) */
+  counter: KioskCounterState;
+  /** v1.23 — Combo Layanan Kilat: BUNGKUS beruntun saat kesabaran ≥ 50% (bonus +5% … +25%) */
+  kioskComboStreak: number;
+  /** pelanggan yang kesabarannya sudah turun < 50% (combo sudah diputus karenanya) */
+  kioskComboLapsed: string[];
+  /** v1.23 — banner Panduan Restock yang ditutup pemain (kunci = komoditas yang habis) */
+  restockHidden: string | null;
   floatingTexts: FloatingText[];
 
   // --- meta / menu
@@ -278,7 +305,29 @@ export interface GameStore {
   sleep: () => void;
   clearObstacle: (cell: number) => void;
   expandFence: () => void;
-  serveCustomer: (npcId?: string) => void;
+  serveCustomer: (npcId?: string, extras?: SaleExtras) => void;
+  /** v1.23 — Panduan Kios 3 langkah selesai / dilewati ("Lewati Panduan") */
+  finishKioskCoach: () => void;
+  dismissRestock: (key: string) => void;
+  // --- v1.18 Mode Etalase Kios
+  openKioskCounter: () => void;
+  closeKioskCounter: () => void;
+  /** pilih tiket pelanggan (isi meja kemasan disesuaikan dengan aman) */
+  counterSelect: (npcId: string) => void;
+  /** v1.19 — ambil Kantong Plastik ke Meja Bungkus (wajib sebelum memasukkan item) */
+  counterTakeBag: (by?: 'player' | 'joko') => boolean;
+  /** ketuk keranjang di atas meja: +1 item ke kantong plastik (Joko juga memakai ini) */
+  counterAdd: (id: ProduceId, by?: 'player' | 'joko') => 'ok' | 'none' | 'noBag' | 'notNeeded' | 'full' | 'noStock';
+  /** ketuk item di meja kemasan: kembalikan 1 ke rak */
+  counterRemove: (id: ProduceId) => void;
+  /** tombol ULANG */
+  counterReset: () => void;
+  /** tombol BUNGKUS / SERAHKAN — memakai penjualan resmi serveCustomer */
+  counterServe: () => boolean;
+  /** Joko (Pekerja Penjual) memasukkan 1 item yang dibutuhkan */
+  counterJokoTick: () => boolean;
+  /** pelanggan aktif pergi / dilayani → pilih #1 berikutnya */
+  counterSync: () => void;
   sprinklerTick: () => void;
   tickNpcs: () => void;
   tapGround: (x: number, z: number, dirX?: number, dirZ?: number) => void;
@@ -391,6 +440,14 @@ export interface GameStore {
   /** v1.17 — "Langsung Praktik" (Tahap 1): lewati pengenalan tombol → langkah pertama praktik (MOVE) */
   skipTutorialTour: () => void;
   restartTutorial: () => void;
+  /** v1.23 — langkah panen tutorial: tombol "Percepat" di balon Pak Tani → semua tanaman langsung matang */
+  tutorialRushGrowth: () => void;
+  /**
+   * v1.24 — pengaman anti-macet: periksa ulang target langkah hitungan (benih 6+6 · tanam/siram/panen 12) tanpa
+   * menunggu aksi pemain. Dipanggil berkala (GameLoops), setelah panen & saat save dimuat — mis. tanaman yang
+   * keburu matang sendiri membuat "Disiram: 12/12 ✓" tanpa siraman terakhir.
+   */
+  tutorialCheck: () => void;
 
   // --- notifikasi
   /** durationMs opsional (default 3 detik) */
@@ -413,22 +470,47 @@ export const TUTORIAL_ORDER: TutorialStep[] = [
   'TOUR_CAMERA',
   'TOUR_CONTROLS',
   'MOVE',
-  'OPEN_MAIL_QUEST',
-  'MARKET_RESEARCH',
+  // v1.26: langsung setelah bergerak → buka Surat dari Pak Tani → tekan tombol Riset → baru naik motor ke Pasar Kota
+  'READ_MAIL',
+  'OPEN_RESEARCH',
+  // motor ke Pasar Kota → beli 6 Wortel + 6 Tomat → pulang → tanam 12 → siram 12 → panen → jual
   'GO_TO_MOTORBIKE',
   'BUY_SEED_IN_TOWN',
   'RETURN_HOME_MOTORBIKE',
   'INTERACTIVE_PLANT',
   'INTERACTIVE_WATER',
+  'HARVEST_CROPS',
   'HARVEST_AND_SELL',
+  // v1.26: setelah penjualan pertama → cek Tugas Harian, lalu Buka/Tutup Kios & Tidur
+  'CHECK_QUESTS',
   'KIOSK_CHOICE',
   'SLEEP_NEXT_DAY',
   'FINISH_GUIDE',
 ];
 /** Tahap 1 — Pengenalan Tombol & UI: maju dengan tombol "Lanjut", dilewati dengan "Langsung Praktik" */
 export const TOUR_STEPS: TutorialStep[] = ['TOUR_INFO', 'TOUR_RESOURCES', 'TOUR_MAIL_QUEST', 'TOUR_RESEARCH', 'TOUR_MODES', 'TOUR_CAMERA', 'TOUR_CONTROLS'];
-/** Tahap 2 — Praktik Gameplay (gerak → surat & riset → motor & beli benih → tanam → siram → panen & jual → buka/tutup kios → tidur) */
+/** Tahap 2 — Praktik Gameplay (gerak → surat → riset → motor & beli benih → pulang → tanam → siram → panen → jual → tugas → buka/tutup kios → tidur) */
 export const PRACTICE_STEPS: TutorialStep[] = TUTORIAL_ORDER.filter((st) => !TOUR_STEPS.includes(st) && st !== 'FINISH_GUIDE');
+/**
+ * v1.26 — 11 langkah praktik yang dilihat pemain (titik progres 1/11 … 11/11):
+ *  1 Gerak · 2 Surat · 3 Riset · 4 ke Pasar Kota · 5 Beli 6+6 benih & pulang · 6 Tanam · 7 Siram · 8 Panen ·
+ *  9 Jaga Kios · 10 Tugas Harian · 11 Istirahat (pilih tutup kios / lanjut sampai malam, lalu Tidur)
+ */
+export const PRACTICE_GROUPS: TutorialStep[][] = [
+  ['MOVE'],
+  ['READ_MAIL'],
+  ['OPEN_RESEARCH'],
+  ['GO_TO_MOTORBIKE'],
+  ['BUY_SEED_IN_TOWN', 'RETURN_HOME_MOTORBIKE'],
+  ['INTERACTIVE_PLANT'],
+  ['INTERACTIVE_WATER'],
+  ['HARVEST_CROPS'],
+  ['HARVEST_AND_SELL'],
+  ['CHECK_QUESTS'],
+  ['KIOSK_CHOICE', 'SLEEP_NEXT_DAY'],
+];
+/** nomor langkah praktik (1-based) yang ditampilkan untuk sebuah langkah internal */
+export const practiceIndex = (step: TutorialStep): number => PRACTICE_GROUPS.findIndex((g) => g.includes(step)) + 1;
 /** v1.17 — durasi banner pengingat (Langsung Praktik / Lewati Semua) */
 export const REMINDER_MS = 8000;
 const TUTORIAL_EVENT_FOR: Partial<Record<TutorialStep, TutorialEvent>> = {
@@ -440,18 +522,37 @@ const TUTORIAL_EVENT_FOR: Partial<Record<TutorialStep, TutorialEvent>> = {
   TOUR_CAMERA: 'tour_next',
   TOUR_CONTROLS: 'tour_next',
   MOVE: 'moved',
-  OPEN_MAIL_QUEST: 'quests_opened',
-  MARKET_RESEARCH: 'research_opened',
+  READ_MAIL: 'mail_opened',
+  OPEN_RESEARCH: 'research_opened',
   GO_TO_MOTORBIKE: 'arrived_town',
   BUY_SEED_IN_TOWN: 'seed_bought',
   RETURN_HOME_MOTORBIKE: 'returned_home',
   INTERACTIVE_PLANT: 'planted',
   INTERACTIVE_WATER: 'watered',
+  HARVEST_CROPS: 'harvested',
   HARVEST_AND_SELL: 'sold',
+  CHECK_QUESTS: 'quests_opened',
   KIOSK_CHOICE: 'kiosk_closed',
   SLEEP_NEXT_DAY: 'slept',
 };
-const freshTutorial = (active: boolean): TutorialState => ({ active, step: 'TOUR_INFO', boughtInTown: false, freeFarm: false, freeFarmPrompt: false });
+const freshTutorial = (active: boolean): TutorialState => ({ active, step: 'TOUR_INFO', boughtInTown: false, freeFarm: false, freeFarmPrompt: false, harvested: 0, watered: 0 });
+
+/** v1.23 — langkah praktik berbasis hitungan: selesai hanya bila targetnya terpenuhi (6+6 benih · 12 petak) */
+const tutorialGoalMet = (s: GameStore, step: TutorialStep): boolean => {
+  switch (step) {
+    case 'BUY_SEED_IN_TOWN':
+      return seedGoal(s.progress).done;
+    case 'INTERACTIVE_PLANT':
+      return plantDone(plotStats(s.farm, Date.now()), s.tutorial, s.progress);
+    case 'INTERACTIVE_WATER':
+      return waterDone(plotStats(s.farm, Date.now()), s.tutorial);
+    case 'HARVEST_CROPS':
+      return harvestDone(plotStats(s.farm, Date.now()), s.tutorial);
+    default:
+      return true;
+  }
+};
+const COUNT_STEPS: TutorialStep[] = ['BUY_SEED_IN_TOWN', 'INTERACTIVE_PLANT', 'INTERACTIVE_WATER', 'HARVEST_CROPS'];
 
 /**
  * v1.14 — fase "Lanjut Berkebun (sampai 19:00)": selama jam kios (06:00–19:00) seluruh UI tutorial
@@ -465,7 +566,8 @@ const KIOSK_GUIDE_ID = 'highlight_kiosk_toggle' as const;
 
 // Lini masa perjalanan motor (ms sejak tombol Berangkat ditekan)
 const TRAVEL_MOUNT_MS = 350;
-const TRAVEL_DEPART_MS = 2100;
+// v1.26: mundur pelan keluar parkiran (0,9 dtk) lalu melaju (1,2 dtk) — total & jadwal layar transisi sama seperti sebelumnya
+const TRAVEL_DEPART_MS = TRAVEL_BACKOUT_MS + TRAVEL_DRIVE_MS;
 const TRAVEL_OVERLAY_AT = TRAVEL_MOUNT_MS + Math.round(TRAVEL_DEPART_MS * 0.8);
 const TRAVEL_SWITCH_AT = TRAVEL_OVERLAY_AT + 400;
 const TRAVEL_ARRIVE_DELAY_MS = 450;
@@ -541,6 +643,7 @@ const BIG_MODALS: ModalId[] = [
   'fastTravel',
   'hireWorker',
   'workers',
+  'kioskCounter',
 ];
 export interface ActiveFeatureGuide {
   id: GuideId;
@@ -567,10 +670,19 @@ export const bigModalOpen = (s: Pick<GameStore, 'modals' | 'recap' | 'levelUps'>
  * Pelanggan yang ditinggal (ke kota / berkunjung) tetap menunggu di antrean:
  * yang masih berjalan dianggap sudah tiba, kesabarannya dihitung ulang dari sekarang.
  */
-const resumeQueue = (npcs: NpcState[], now: number): NpcState[] =>
-  npcs
+// v1.26: TANPA teleport — yang sedang berjalan melanjutkan langkahnya dari titik saat pemain pergi
+// (waktu fase digeser sepanjang lama pemain pergi); yang sudah mengantre tetap mengantre dengan kesabaran baru.
+const queueFreeze = { at: 0 };
+const freezeQueue = (): void => {
+  queueFreeze.at = Date.now();
+};
+const resumeQueue = (npcs: NpcState[], now: number): NpcState[] => {
+  const away = queueFreeze.at > 0 ? Math.max(0, now - queueFreeze.at) : 0;
+  queueFreeze.at = 0;
+  return npcs
     .filter((n) => n.phase === 'SPAWNING' || n.phase === 'WALKING_TO_SLOT' || n.phase === 'WAITING')
-    .map((n) => ({ ...n, phase: 'WAITING' as const, phaseStartedAt: now }));
+    .map((n) => (n.phase === 'WAITING' ? { ...n, phaseStartedAt: now } : { ...n, phaseStartedAt: n.phaseStartedAt + away }));
+};
 
 const closedModals = (): Record<ModalId, boolean> => ({
   featureGuides: false,
@@ -590,6 +702,7 @@ const closedModals = (): Record<ModalId, boolean> => ({
   fastTravel: false,
   hireWorker: false,
   workers: false,
+  kioskCounter: false,
 });
 
 export const selectActiveFarm = (s: Pick<GameStore, 'screen' | 'mode' | 'farm' | 'visitFarm' | 'menuFarm'>): FarmData => {
@@ -617,29 +730,7 @@ const hashStr = (s: string): number => {
   return h >>> 0;
 };
 
-const NPC_SHIRTS = ['#FF6B6B', '#4ECDC4', '#FFD93D', '#6A4C93', '#F4A261', '#2A9D8F', '#E76F51', '#90BE6D', '#577590'];
-const NPC_PANTS = ['#264653', '#3D405B', '#6D597A', '#5E503F', '#2B2D42'];
-const NPC_SKIN = ['#F2C9A0', '#E0A87E', '#C68642', '#8D5524', '#F1D3B3'];
-const NPC_HAIR = ['#2B1B10', '#4A2C17', '#111111', '#7B4B2A', '#C9A66B'];
 const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
-
-const randomLook = (): NpcLook => {
-  const r = Math.random();
-  return {
-    shirt: pick(NPC_SHIRTS),
-    pants: pick(NPC_PANTS),
-    skin: pick(NPC_SKIN),
-    hair: pick(NPC_HAIR),
-    hat: r < 0.3 ? 'cap' : r < 0.55 ? 'straw' : r < 0.72 ? 'scarf' : 'none',
-    hatColor: pick(['#E63946', '#2A9D8F', '#F4A261', '#FFFFFF', '#8338EC', '#E9C46A']),
-  };
-};
-
-/** v1.9 — tampilan Pelanggan VIP: Chef Restoran (topi koki & celemek) / Turis Tropis (kacamata hitam, topi pantai, kemeja bunga) */
-const vipLook = (kind: 'chef' | 'tourist'): NpcLook =>
-  kind === 'chef'
-    ? { shirt: '#FFFFFF', pants: '#2B2D42', skin: pick(NPC_SKIN), hair: pick(NPC_HAIR), hat: 'chef', hatColor: '#FFFFFF', outfit: 'apron' }
-    : { shirt: pick(['#FF6B9A', '#2EC4B6', '#FF9F1C']), pants: '#F4D35E', skin: pick(NPC_SKIN), hair: pick(NPC_HAIR), hat: 'sunhat', hatColor: '#F6D58E', glasses: true, outfit: 'flowers' };
 
 /** barang yang boleh dipesan pelanggan: komoditas terbuka + telur (bila punya kandang) */
 const orderPool = (s: GameStore): ProduceId[] => [...unlockedCrops(s.progress.level), ...(s.farm.coopBuilt || s.progress.eggs > 0 ? (['telur'] as ProduceId[]) : [])];
@@ -650,6 +741,21 @@ const generateOrder = (s: GameStore, ambient: boolean): NpcOrder => {
     return { cropId: c, qty: 1 + Math.floor(Math.random() * 3) };
   }
   const owned = orderPool(s).filter((c) => stockOf(s.progress, c) > 0);
+  // v1.23: hari pertama / tutorial → pesanan acak bervariasi: hanya Wortel, hanya Tomat, atau Wortel + Tomat
+  // (hari ke-1 di luar tutorial: hanya bila stok di keranjang memang baru Wortel/Tomat — pemain yang sudah lebih maju tetap pesanan biasa)
+  const starter = owned.filter((c) => c === 'wortel' || c === 'tomat');
+  const firstDay = s.progress.dayCount <= 1 && owned.length === starter.length;
+  if ((s.tutorial.active || firstDay) && starter.length > 0) {
+    // mendung berangin tetap boleh memborong (+1–2), kecuali saat tutorial (pesanan pertama dibuat ringan)
+    const small = (c: ProduceId) => {
+      const have = stockOf(s.progress, c);
+      const q = 1 + Math.floor(Math.random() * Math.min(2, have));
+      return s.tutorial.active ? q : applyBorong(q, borongExtra(s.progress.weather.current), have);
+    };
+    const kind = starter.length === 2 ? pick<'wortel' | 'tomat' | 'combo'>(['wortel', 'tomat', 'combo']) : starter[0];
+    if (kind === 'combo') return { cropId: 'wortel', qty: small('wortel'), extra: { cropId: 'tomat', qty: small('tomat') } };
+    return { cropId: kind, qty: small(kind) };
+  }
   if (s.tutorial.active && owned.length > 0) return { cropId: owned[0], qty: 1 };
   const allowed = orderPool(s);
   const trends = s.progress.marketTrend.today;
@@ -663,7 +769,8 @@ const generateOrder = (s: GameStore, ambient: boolean): NpcOrder => {
   // panen kini menghasilkan beberapa buah sekaligus → pesanan 1–4 buah
   const have = stockOf(s.progress, cropId);
   const qty = have > 0 ? 1 + Math.floor(Math.random() * Math.min(4, have)) : 1 + Math.floor(Math.random() * 2);
-  return { cropId, qty };
+  // v1.22: mendung berangin → pelanggan cenderung memborong +1–2 item (tidak melebihi stok)
+  return { cropId, qty: applyBorong(qty, borongExtra(s.progress.weather.current), have) };
 };
 
 /** v1.9 — pesanan borongan VIP: 2 jenis berbeda (diutamakan yang ada di keranjang) */
@@ -674,7 +781,8 @@ const generateVipOrder = (s: GameStore): NpcOrder => {
   const rest = pool.filter((c) => c !== first);
   const restOwned = rest.filter((c) => stockOf(s.progress, c) > 0);
   const second: ProduceId = restOwned.length > 0 && Math.random() < 0.7 ? pick(restOwned) : pick(rest.length > 0 ? rest : (['tomat'] as ProduceId[]));
-  return { cropId: first, qty: 2 + Math.floor(Math.random() * 3), extra: { cropId: second, qty: 1 + Math.floor(Math.random() * 3) } };
+  const q1 = 2 + Math.floor(Math.random() * 3);
+  return { cropId: first, qty: applyBorong(q1, borongExtra(s.progress.weather.current), stockOf(s.progress, first)), extra: { cropId: second, qty: 1 + Math.floor(Math.random() * 3) } };
 };
 
 /** "3× Mangga + 2× Tomat" */
@@ -827,37 +935,20 @@ const applyPendingLevelUps = (get: () => GameStore, set: SetFn): number[] => {
  * Harga per unit: tren ×1,5 (pelanggan biasa) · hasil Panen Emas ×2,5 (dipakai lebih dulu, otomatis).
  * Total: ×1,8 bila VIP (dari harga dasar) · ×bonus Kios Tier 2/3 · ×1,25 di Hari Pasar Raya.
  */
-const applySale = (s: GameStore, target: NpcState, now: number) => {
+const applySale = (s: GameStore, target: NpcState, now: number, extras?: SaleExtras) => {
   const p = s.progress;
   const vip = Boolean(target.vip);
-  const market = isMarketDay(p.dayCount);
+  // v1.18: rumus harga & pendapatan dibagi dengan Mode Etalase Kios (tombol SERAHKAN menampilkan angka yang sama)
+  // v1.23: + Combo Layanan Kilat & Bonus Panen Super (hanya dari BUNGKUS di etalase)
+  const q = saleQuote(p, s.farm.kioskTier, target.order, vip, extras);
+  const { lines, lineRaw, mult, earn, trending, goldenUsed, market } = q;
   const harvest = { ...p.harvest };
-  const golden = { ...p.goldenHarvest };
+  const golden = q.golden;
   let eggs = p.eggs;
-  let trending = false;
-  let goldenUsed = 0;
-  const lines = orderLines(target.order);
-  const lineRaw: number[] = [];
   for (const l of lines) {
-    let unit: number;
-    let g = 0;
-    if (l.cropId === 'telur') {
-      unit = EGG_PRICE;
-      eggs -= l.qty;
-    } else {
-      const c = l.cropId;
-      if (!vip && p.marketTrend.today.includes(c)) trending = true;
-      unit = vip ? CROPS[c].sellPrice : trendPrice(c, p.marketTrend);
-      g = Math.min(golden[c], l.qty);
-      harvest[c] -= l.qty;
-      golden[c] -= g;
-      goldenUsed += g;
-    }
-    lineRaw.push(unit * (l.qty - g) + unit * GOLD_PRICE_MULT * g);
+    if (l.cropId === 'telur') eggs -= l.qty;
+    else harvest[l.cropId] -= l.qty;
   }
-  // v1.8: Kios Tier 2 +10% · Tier 3 +25% · v1.9: VIP 1,8× · Hari Pasar Raya +25%
-  const mult = (vip ? VIP_PAY_MULT : 1) * kioskPriceMult(s.farm.kioskTier) * (market ? 1 + MARKET_DAY_PRICE_BONUS : 1);
-  const earn = Math.round(lineRaw.reduce((a, b) => a + b, 0) * mult);
   const sales = { ...p.today.sales };
   lines.forEach((l, i) => {
     const prev = sales[l.cropId] ?? { qty: 0, coins: 0 };
@@ -880,7 +971,7 @@ const applySale = (s: GameStore, target: NpcState, now: number) => {
     },
   };
   const npcs = s.npcs.map((n) => (n.id === target.id ? { ...n, phase: 'SERVED' as const, phaseStartedAt: now } : n));
-  return { progress, npcs, earn, trending, vip, goldenUsed, market };
+  return { progress, npcs, earn, tip: q.tip, combo: q.combo, superBonus: q.superBonus, trending, vip, goldenUsed, market };
 };
 
 /** catat 1 aksi panen ke statistik seumur permainan */
@@ -1089,6 +1180,10 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   decor: { tab: 'garden', selectedItem: null, rotation: 0, erase: false },
   toasts: [],
   reminder: null,
+  counter: emptyCounter(),
+  kioskComboStreak: 0,
+  kioskComboLapsed: [],
+  restockHidden: null,
   floatingTexts: [],
 
   // ==========================================================================
@@ -1140,6 +1235,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       visitPet: null,
       npcs: [],
       lastNpcSpawnAt: 0,
+      kioskComboStreak: 0,
+      kioskComboLapsed: [],
+      restockHidden: null,
       modals: closedModals(),
       interaction: null,
       selectedObstacle: null,
@@ -1215,6 +1313,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       featureGuideQueue: [],
     });
     get().pushToast(`Selamat datang kembali di ${save.farm.farmName}!`, 'success');
+    // v1.24: save yang tertahan di langkah hitungan (mis. "Disiram: 12/12 ✓") langsung lanjut saat dimuat
+    get().tutorialCheck();
     if (refund && refund.count > 0) {
       // simpan segera agar kebun tanpa Saluran Air & koin pengembalian tercatat (tidak dikembalikan dua kali)
       void get().saveNow(true);
@@ -1282,10 +1382,16 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     set((s) => ({ modals: { ...s.modals, [id]: true } }));
     if (id === 'visit') void get().loadCommunity();
     if (id === 'quests') get().tutorialEvent('quests_opened');
+    if (id === 'mail') get().tutorialEvent('mail_opened');
   },
 
   closeModal: (id) => {
-    set((s) => ({ modals: { ...s.modals, [id]: false }, seedTargetCell: id === 'seedPicker' ? null : s.seedTargetCell }));
+    set((s) => ({
+      modals: { ...s.modals, [id]: false },
+      seedTargetCell: id === 'seedPicker' ? null : s.seedTargetCell,
+      // v1.18: etalase ditutup → isi meja kemasan kembali ke rak (hanya reservasi), Joko lanjut jualan otomatis
+      ...(id === 'kioskCounter' ? { counter: emptyCounter() } : {}),
+    }));
     if (BIG_MODALS.includes(id)) get().resetInteractionState();
     // Panel rekrut ditutup tanpa merekrut saat mini-tutorial → tandai selesai (koin mungkin belum cukup)
     if (id === 'hireWorker' && get().workerTut === 'hire') {
@@ -1375,6 +1481,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       case 'serve':
         s.serveCustomer();
         break;
+      case 'kiosk_counter':
+        s.openKioskCounter();
+        return;
       case 'help_water':
         s.helpWater(it.cell);
         break;
@@ -1432,9 +1541,16 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       return;
     }
     const seeds = { ...s.progress.seeds, [cropId]: s.progress.seeds[cropId] + qty };
-    set({ progress: { ...s.progress, coins: s.progress.coins - cost, seeds } });
+    let coins = s.progress.coins - cost;
+    // v1.23: tutorial tidak pernah terkunci — bila sisa Koin kurang untuk melengkapi 6 Wortel + 6 Tomat, Pak Tani menambah modal
+    const tutBuy = s.tutorial.active && s.tutorial.step === 'BUY_SEED_IN_TOWN';
+    const missing = tutBuy ? seedCostMissing({ seeds }) : 0;
+    const gift = tutBuy && coins < missing ? missing - coins : 0;
+    coins += gift;
+    set({ progress: { ...s.progress, coins, seeds } });
     SoundEngine.play('shop');
     s.pushToast(`Membeli ${qty} benih ${def.name}.`, 'success');
+    if (gift > 0) get().pushToast(`🎁 Pak Tani menambah ${gift} Koin agar benih Wortel & Tomat-mu cukup.`, 'success');
     if (s.location === 'town') get().tutorialEvent('seed_bought');
   },
 
@@ -1514,7 +1630,12 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         ? { ...o, crop: { ...o.crop, isWatered: true, wateredAt: now, bonusSec: boost ? Math.max(o.crop.bonusSec, growth - elapsed - 15) : o.crop.bonusSec } }
         : o,
     );
-    set({ farm, progress: { ...s.progress, water: s.progress.water - 1, quests: bumpQuests(s.progress.quests, 'water', 1) } });
+    set({
+      farm,
+      progress: { ...s.progress, water: s.progress.water - 1, quests: bumpQuests(s.progress.quests, 'water', 1) },
+      // v1.24: hitungan kumulatif "Disiram: X/12" (sama persis dengan angka di balon Pak Tani)
+      ...(boost ? { tutorial: { ...s.tutorial, watered: s.tutorial.watered + 1 } } : {}),
+    });
     const wx = obj.x + 0.5;
     const wz = obj.z + 0.5;
     playActionAnim('water', 500);
@@ -1560,7 +1681,15 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     SoundEngine.play(golden ? 'golden' : 'harvest');
     get().addFloatingText(golden ? `+${amount} ${CROPS[cropId].name} Emas ✨` : `+${amount} ${CROPS[cropId].name}!`, wx, wz, golden ? '#D97706' : CROPS[cropId].color, 1.7);
     if (golden) get().pushToast(`✨ Panen Emas! ${amount} ${CROPS[cropId].name} Emas laku 2,5× lipat di kios.`, 'success');
+    // v1.23: hitungan "Dipanen: X/12" (termasuk tanaman cepat matang yang sempat dipanen saat langkah tanam/siram)
+    const tu = get().tutorial;
+    if (tu.active && (tu.step === 'INTERACTIVE_PLANT' || tu.step === 'INTERACTIVE_WATER' || tu.step === 'HARVEST_CROPS')) {
+      set({ tutorial: { ...tu, harvested: tu.harvested + 1 } });
+    }
     get().gainExp(harvestExp(cropId, golden), wx, wz);
+    get().tutorialEvent('harvested');
+    // v1.24: panen saat langkah Siram (tanaman keburu matang) → cek ulang target langkah yang sedang aktif
+    get().tutorialCheck();
     // v1.12: momen Panen Emas langsung diumumkan ke Panduan Fitur (event-driven, bukan menunggu hari berganti)
     if (golden) emitGuideEvent('highlight_first_golden_crop');
   },
@@ -1776,7 +1905,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     void get().saveNow(true);
   },
 
-  serveCustomer: (npcId) => {
+  serveCustomer: (npcId, extras) => {
     const s = get();
     if (s.mode !== 'play') return;
     const waiting = s.npcs.filter((n) => n.phase === 'WAITING');
@@ -1798,7 +1927,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       SoundEngine.play('error');
       return;
     }
-    const sale = applySale(s, target, Date.now());
+    const sale = applySale(s, target, Date.now(), extras);
     const { earn, trending } = sale;
     set({ progress: sale.progress, npcs: sale.npcs });
     const slot = QUEUE_SLOTS[target.slot];
@@ -1806,13 +1935,196 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     emitParticles('coin', slot.x, 1.6, slot.z, sale.vip ? 28 : 16, 0.4);
     emitParticles('heart', slot.x, 2.0, slot.z, 4, 0.3);
     if (sale.vip || sale.goldenUsed > 0) emitParticles('gold', slot.x, 2.2, slot.z, 22, 0.6);
-    SoundEngine.play(sale.vip ? 'fanfare' : 'coin');
-    const tag = sale.vip ? ' · VIP ⭐' : sale.goldenUsed > 0 ? ' · Emas ✨' : trending ? ' · Tren!' : '';
-    get().addFloatingText(`+${earn} Koin${tag}${sale.market ? ' 🎪' : ''}`, slot.x, slot.z, '#E0A100', 2.3);
+    // v1.23: di etalase bunyi ikat & koin dari kioskSfx (counterServe) — tidak dobel
+    const atCounter = s.modals.kioskCounter;
+    if (!atCounter) SoundEngine.play(sale.vip ? 'fanfare' : 'coin');
+    const tag = (sale.vip ? ' · VIP ⭐' : sale.goldenUsed > 0 ? ' · Emas ✨' : trending ? ' · Tren!' : '') + (sale.tip > 0 ? ' · Tip Hujan ☔' : '');
+    // v1.18: di Mode Etalase Kios, animasi koin terbang ditampilkan etalase sendiri (teks melayang 3D tertutup overlay)
+    if (!atCounter) get().addFloatingText(`+${earn} Koin${tag}${sale.market ? ' 🎪' : ''}`, slot.x, slot.z, '#E0A100', 2.3);
     const serveExp = (trending ? EXP_REWARD.serveTrend : EXP_REWARD.serve) + (sale.vip ? VIP_BONUS_EXP : 0);
-    get().gainExp(serveExp, slot.x, slot.z);
-    if (sale.vip) get().pushToast(`⭐ Pelanggan VIP puas! +${earn} Koin & +${serveExp} EXP.`, 'success');
+    get().gainExp(serveExp, atCounter ? undefined : slot.x, atCounter ? undefined : slot.z);
+    // v1.19: di etalase, info Koin/EXP tampil di animasi serah terima (toast tidak menutupi balon pelanggan berikutnya)
+    if (sale.vip && !atCounter) get().pushToast(`⭐ Pelanggan VIP puas! +${earn} Koin & +${serveExp} EXP.`, 'success');
     get().tutorialEvent('sold');
+  },
+
+  // ==========================================================================
+  // v1.18 — Mode Etalase Kios
+  // ==========================================================================
+  openKioskCounter: () => {
+    const s = get();
+    if (s.screen !== 'PLAYING' || s.mode !== 'play' || s.location !== 'farm' || s.traveling || s.sleeping) return;
+    const first = counterQueue(s.npcs).waiting[0] ?? null;
+    get().resetInteractionState();
+    set((st) => ({ counter: { ...emptyCounter(), activeId: first ? first.id : null }, modals: { ...st.modals, kioskCounter: true }, hudPop: null }));
+    SoundEngine.play('kiosk');
+  },
+
+  closeKioskCounter: () => {
+    if (!get().modals.kioskCounter) return;
+    SoundEngine.play('click');
+    get().closeModal('kioskCounter');
+  },
+
+  counterSelect: (npcId) => {
+    const s = get();
+    const n = s.npcs.find((x) => x.id === npcId && x.phase === 'WAITING');
+    if (!n || s.counter.activeId === npcId) return;
+    // pindah tiket: isi meja disesuaikan dengan pesanan baru (sisanya kembali ke rak; item ✨ Super milik pelanggan sebelumnya jadi biasa)
+    set({ counter: { ...s.counter, activeId: npcId, packed: fitPacked(s.counter.packed, n.order), superIds: [] } });
+    SoundEngine.play('click');
+  },
+
+  counterTakeBag: (by = 'player') => {
+    const s = get();
+    if (!s.modals.kioskCounter || s.counter.bag) return false;
+    const joko = by === 'joko';
+    set({ counter: { ...s.counter, bag: true, ...(joko ? { jokoFx: { id: 'bag' as const, at: Date.now() }, jokoCount: s.counter.jokoCount + 1 } : {}) } });
+    kioskSfx.bag();
+    return true;
+  },
+
+  counterAdd: (id, by = 'player') => {
+    const s = get();
+    const n = s.npcs.find((x) => x.id === s.counter.activeId && x.phase === 'WAITING');
+    if (!n) return 'none';
+    // v1.19: ambil Kantong Plastik dulu sebelum memasukkan buah/sayur
+    if (!s.counter.bag) return 'noBag';
+    const want = orderQty(n.order, id);
+    if (want <= 0) return 'notNeeded';
+    const have = s.counter.packed[id] ?? 0;
+    if (have >= want) return 'full';
+    if (shelfAvailable(s.progress, s.counter.packed, id) <= 0) return 'noStock';
+    const packed = { ...s.counter.packed, [id]: have + 1 };
+    const joko = by === 'joko';
+    // v1.23: ✨ Super aktif di keranjang ini → item emas itulah yang masuk kantong (+20% harga item)
+    const isSuper = superOffered(n.id, id) && !s.counter.superIds.includes(id);
+    const superIds = isSuper ? [...s.counter.superIds, id] : s.counter.superIds;
+    set({ counter: { ...s.counter, packed, superIds, ...(joko ? { jokoFx: { id, at: Date.now() }, jokoCount: s.counter.jokoCount + 1 } : {}) } });
+    kioskSfx.pop(packedTotal(packed));
+    if (isSuper) kioskSfx.superItem();
+    return 'ok';
+  },
+
+  counterRemove: (id) => {
+    const s = get();
+    const have = s.counter.packed[id] ?? 0;
+    if (have <= 0) return;
+    const packed = { ...s.counter.packed };
+    if (have <= 1) delete packed[id];
+    else packed[id] = have - 1;
+    // item emas kembali ke keranjang bila jenis itu dikosongkan → ✨ Super bisa diambil lagi
+    const superIds = have <= 1 ? s.counter.superIds.filter((x) => x !== id) : s.counter.superIds;
+    set({ counter: { ...s.counter, packed, superIds } });
+    SoundEngine.play('click');
+  },
+
+  counterReset: () => {
+    const s = get();
+    if (Object.keys(s.counter.packed).length === 0) return;
+    // v1.23: ULANG memutus Combo Layanan Kilat
+    set({ counter: { ...s.counter, packed: {}, superIds: [] }, kioskComboStreak: 0 });
+    SoundEngine.play('click');
+  },
+
+  counterServe: () => {
+    const s = get();
+    const n = s.npcs.find((x) => x.id === s.counter.activeId && x.phase === 'WAITING');
+    if (!n || !s.counter.bag || !packedComplete(s.counter.packed, n.order)) {
+      SoundEngine.play('error');
+      return false;
+    }
+    // v1.23: Combo Layanan Kilat — BUNGKUS saat kesabaran ≥ 50% → combo +1 (bonus mulai 2x: +5% … maks. +25%)
+    const now = Date.now();
+    const quick = patienceLeft(n, now, NPC_PATIENCE_MS, s.tutorial.active) >= COMBO_PATIENCE;
+    const streak = quick ? s.kioskComboStreak + 1 : 0;
+    const extras: SaleExtras = { comboPct: comboBonusPct(streak), superIds: [...s.counter.superIds] };
+    const quote = saleQuote(s.progress, s.farm.kioskTier, n.order, Boolean(n.vip), extras);
+    const step0 = s.tutorial.step;
+    const exp0 = s.progress.exp;
+    // penjualan resmi: Koin, EXP, Tugas Harian, statistik/pencapaian, bonus VIP & langkah tutorial
+    get().serveCustomer(n.id, extras);
+    const after = get();
+    if (after.npcs.find((x) => x.id === n.id)?.phase !== 'SERVED') return false;
+    const next = counterQueue(after.npcs).waiting[0] ?? null;
+    set({
+      counter: {
+        ...after.counter,
+        activeId: next ? next.id : null,
+        // kantong diikat & diserahkan → pelanggan berikutnya butuh kantong baru
+        bag: false,
+        packed: {},
+        superIds: [],
+        jokoFx: null,
+        lastSale: {
+          earn: quote.earn,
+          tip: quote.tip,
+          exp: Math.max(0, after.progress.exp - exp0),
+          at: Date.now(),
+          name: customerName(n),
+          vip: Boolean(n.vip),
+          npcId: n.id,
+          items: { ...s.counter.packed },
+          streak,
+          comboPct: quote.comboPct,
+          combo: quote.combo,
+          superBonus: quote.superBonus,
+          superIds: [...s.counter.superIds],
+        },
+      },
+      kioskComboStreak: streak,
+      // penjualan pertama di etalase → Panduan Kios 3 langkah selesai (tersimpan, tidak muncul lagi)
+      ...(after.progress.flags.hasSeenKioskCounterTutorial
+        ? {}
+        : { progress: { ...after.progress, flags: { ...after.progress.flags, hasSeenKioskCounterTutorial: true } } }),
+    });
+    kioskSfx.serve(streak, Boolean(n.vip));
+    // Tutorial: penjualan pertama selesai → etalase menutup sendiri (setelah kantong diikat & diserahkan)
+    const t = get().tutorial;
+    if (t.active && t.step !== step0) {
+      window.setTimeout(() => {
+        const cur = get();
+        if (cur.modals.kioskCounter && cur.tutorial.active) cur.closeModal('kioskCounter');
+        // v1.26: tunggu pelanggan menerima kantong (0,98 dtk), berbalik & berjalan pelan keluar layar (0,32 + 2,5 dtk)
+      }, 3950);
+    }
+    return true;
+  },
+
+  counterJokoTick: () => {
+    const s = get();
+    if (!s.modals.kioskCounter || !sellerOnDuty(s)) return false;
+    const n = s.npcs.find((x) => x.id === s.counter.activeId && x.phase === 'WAITING');
+    if (!n) return false;
+    const id = nextNeeded(s.progress, s.counter.packed, n.order);
+    if (!id) return false;
+    // v1.19: meja belum ada plastiknya → Joko mengambilkan Kantong Plastik dulu
+    if (!s.counter.bag) return get().counterTakeBag('joko');
+    return get().counterAdd(id, 'joko') === 'ok';
+  },
+
+  counterSync: () => {
+    const s = get();
+    if (!s.modals.kioskCounter) return;
+    const cur = s.npcs.find((x) => x.id === s.counter.activeId && x.phase === 'WAITING');
+    if (cur) return;
+    const next = counterQueue(s.npcs).waiting[0] ?? null;
+    const activeId = next ? next.id : null;
+    if (activeId === s.counter.activeId) return;
+    set({ counter: { ...s.counter, activeId, packed: fitPacked(s.counter.packed, next ? next.order : null), superIds: [] } });
+  },
+
+  finishKioskCoach: () => {
+    const s = get();
+    if (s.progress.flags.hasSeenKioskCounterTutorial) return;
+    set({ progress: { ...s.progress, flags: { ...s.progress.flags, hasSeenKioskCounterTutorial: true } } });
+    SoundEngine.play('click');
+  },
+
+  dismissRestock: (key) => {
+    if (get().restockHidden === key) return;
+    set({ restockHidden: key });
+    SoundEngine.play('click');
   },
 
   sprinklerTick: () => {
@@ -1861,7 +2173,12 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const heavy = !ambient && s.progress.weather.current === 'hujan_deras';
     const kioskOpen = ambient || (kioskIsOpen(s) && !heavy);
     const canSpawn = ambient || (kioskOpen && totalHarvest(s.progress) > 0);
+    const counterOpen = !ambient && s.modals.kioskCounter;
     let changed = false;
+    // v1.23: Combo Layanan Kilat putus bila kesabaran pelanggan < 50% sebelum dilayani / pelanggan pergi kecewa
+    let comboBreak = false;
+    let vipBell = false;
+    const lapsed: string[] = [];
     const next: NpcState[] = [];
     for (const n of s.npcs) {
       if (!kioskOpen && n.phase === 'SPAWNING') {
@@ -1884,13 +2201,18 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       }
       const el = now - n.phaseStartedAt;
       let cur = n;
+      // v1.25/1.26: TANPA jalan pintas — pelanggan selalu berjalan kaki dari ujung jalan tanah (±1,55 unit/dtk) dan baru
+      // masuk antrean aktif (WAITING, memesan) setelah jaraknya ke titik antrean depan kios < 0,35 unit, juga saat etalase terbuka.
       if (cur.phase === 'SPAWNING' && el >= NPC_SPAWN_MS) {
         cur = { ...cur, phase: 'WALKING_TO_SLOT', phaseStartedAt: n.phaseStartedAt + NPC_SPAWN_MS };
       }
-      if (cur.phase === 'WALKING_TO_SLOT' && now - cur.phaseStartedAt >= arriveDurationMs(cur)) {
+      if (cur.phase === 'WALKING_TO_SLOT' && npcReachedQueue(cur, now)) {
         cur = kioskOpen ? { ...cur, phase: 'WAITING', phaseStartedAt: now } : { ...cur, phase: 'LEAVING', phaseStartedAt: now };
         // v1.12: pelanggan VIP tiba di antrean kios → sorotan VIP saat itu juga
-        if (cur.phase === 'WAITING' && cur.vip) emitGuideEvent('highlight_vip_customer');
+        if (cur.phase === 'WAITING' && cur.vip) {
+          emitGuideEvent('highlight_vip_customer');
+          vipBell = counterOpen;
+        }
       }
       if (cur.phase === 'WAITING') {
         const waited = now - cur.phaseStartedAt;
@@ -1905,7 +2227,11 @@ export const useGameStore = create<GameStore>()((set, get) => ({
           const protectedByTutorial = s.tutorial.active;
           if (!protectedByTutorial && waited > NPC_PATIENCE_MS) {
             cur = { ...cur, phase: 'LEAVING', phaseStartedAt: now, unhappy: true };
+            comboBreak = true;
             if (!away) get().pushToast('Seorang pelanggan pergi karena menunggu terlalu lama.', 'warning');
+          } else if (!protectedByTutorial && waited > NPC_PATIENCE_MS * (1 - COMBO_PATIENCE)) {
+            lapsed.push(cur.id);
+            if (!s.kioskComboLapsed.includes(cur.id)) comboBreak = true;
           }
         }
       }
@@ -1926,7 +2252,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const slotCount = queueSlotsFor(s);
     // v1.9: Hari Pasar Raya → pelanggan datang 40% lebih sering
     const market = !ambient && isMarketDay(s.progress.dayCount);
-    const spawnGap = ambient ? 1800 : market ? 3200 / MARKET_DAY_SPAWN_FACTOR : 3200;
+    // v1.22: Jam Ramai Sore (cerah 15:00–18:59) +25% lebih cepat · hujan ringan −25% lebih jarang
+    const spawnGap = ambient ? 1800 : customerSpawnGap(market ? 3200 / MARKET_DAY_SPAWN_FACTOR : 3200, s.progress.weather.current, s.clockMinutes);
     if (canSpawn && usedSlots.size < slotCount && now - lastSpawn > spawnGap) {
       const free: number[] = [];
       for (let sl = 0; sl < slotCount; sl++) if (!usedSlots.has(sl)) free.push(sl);
@@ -1942,6 +2269,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
           !next.some((n) => n.vip && n.phase !== 'LEAVING') &&
           Math.random() < (market ? VIP_CHANCE_MARKET : VIP_CHANCE);
         const vipKind: 'chef' | 'tourist' = Math.random() < 0.5 ? 'chef' : 'tourist';
+        // v1.21: profil terpusat → nama cocok dengan gender & penampilan (3D = 2D)
+        const who = makeCustomer(vipOn ? vipKind : null, next.filter((n) => n.phase !== 'LEAVING' && n.name).map((n) => n.name as string));
         const npc: NpcState = {
           id: makeId(vipOn ? 'vip' : 'npc'),
           slot,
@@ -1950,7 +2279,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
           spawnX: fromLeft ? NPC_SPAWN_XS[0] : NPC_SPAWN_XS[1],
           exitX: Math.random() < 0.5 ? -2 : 42,
           order: vipOn ? generateVipOrder(s) : generateOrder(s, ambient),
-          look: vipOn ? vipLook(vipKind) : randomLook(),
+          look: who.look,
+          name: who.name,
+          entrySide: fromLeft ? 'left' : 'right',
           unhappy: false,
           ...(vipOn ? { vip: vipKind } : {}),
         };
@@ -1959,7 +2290,20 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         changed = true;
       }
     }
-    if (changed) set({ npcs: next, lastNpcSpawnAt: lastSpawn });
+    if (changed) {
+      set({ npcs: next, lastNpcSpawnAt: lastSpawn });
+      // v1.18: pelanggan aktif di etalase pergi / pelanggan pertama tiba → pilih #1 otomatis
+      if (get().modals.kioskCounter) get().counterSync();
+    }
+    if (!ambient) {
+      const cur = get();
+      const lapsedChanged = lapsed.length !== cur.kioskComboLapsed.length || lapsed.some((id, i) => cur.kioskComboLapsed[i] !== id);
+      if (lapsedChanged || (comboBreak && cur.kioskComboStreak > 0)) {
+        if (comboBreak && cur.kioskComboStreak >= 2 && counterOpen) cur.pushToast('⚡ Combo putus — ada pelanggan yang mulai tidak sabar.', 'warning');
+        set({ kioskComboLapsed: lapsed, ...(comboBreak ? { kioskComboStreak: 0 } : {}) });
+      }
+    }
+    if (vipBell && counterOpen) kioskSfx.vipBell();
   },
 
   tapGround: (x, z, dirX = 0, dirZ = 0) => {
@@ -2221,7 +2565,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       mode: 'visit',
       location: 'farm',
       visitHelps: 0,
-      homeNpcs: s.mode === 'visit' ? s.homeNpcs : s.npcs,
+      homeNpcs: s.mode === 'visit' ? s.homeNpcs : (freezeQueue(), s.npcs),
       npcs: [],
       lastNpcSpawnAt: 0,
       modals: closedModals(),
@@ -2595,7 +2939,13 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const t = s.tutorial;
     if (!t.active || t.step === 'FINISH_GUIDE') return;
     if (TUTORIAL_EVENT_FOR[t.step] !== evt) return;
+    // v1.23: langkah hitungan (6+6 benih · tanam/siram/panen 12 petak) baru lanjut saat targetnya terpenuhi
+    if (!tutorialGoalMet(s, t.step)) return;
     let nextStep = TUTORIAL_ORDER[TUTORIAL_ORDER.indexOf(t.step) + 1];
+    // target langkah berikutnya sudah terpenuhi (mis. ulang tutorial dengan benih / tanaman yang sudah ada) → lewati
+    while (COUNT_STEPS.includes(nextStep) && tutorialGoalMet({ ...s, tutorial: { ...t, step: nextStep } }, nextStep)) {
+      nextStep = TUTORIAL_ORDER[TUTORIAL_ORDER.indexOf(nextStep) + 1];
+    }
     // v1.14: penjualan pertama tepat menjelang 19:00 → pilihan buka/tutup tidak relevan, langsung ke Tidur
     if (nextStep === 'KIOSK_CHOICE' && !isKioskHours(s.clockMinutes)) nextStep = 'SLEEP_NEXT_DAY';
     // langkah "Ayo jalan" dimulai dari nol (jarak yang ditempuh selama tur tidak dihitung)
@@ -2648,25 +2998,61 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     get().showReminder('tour');
   },
 
+  tutorialCheck: () => {
+    const t = get().tutorial;
+    if (!t.active || !COUNT_STEPS.includes(t.step)) return;
+    const evt = TUTORIAL_EVENT_FOR[t.step];
+    // tutorialEvent hanya memajukan langkah bila targetnya memang sudah terpenuhi
+    if (evt) get().tutorialEvent(evt);
+  },
+
+  tutorialRushGrowth: () => {
+    const s = get();
+    if (!s.tutorial.active || s.tutorial.step !== 'HARVEST_CROPS' || s.location !== 'farm') return;
+    const now = Date.now();
+    let n = 0;
+    const gridObjects = s.farm.gridObjects.map((o) => {
+      if (o.type !== 'soil' || !o.crop || cropProgress(o.crop, now) >= 1) return o;
+      n += 1;
+      emitParticles('sparkle', o.x + 0.5, 0.8, o.z + 0.5, 6, 0.3);
+      return { ...o, crop: { ...o.crop, bonusSec: o.crop.bonusSec + CROPS[o.crop.cropId].growthSec } };
+    });
+    if (n === 0) return;
+    set({ farm: { ...s.farm, gridObjects, updatedAt: now } });
+    SoundEngine.play('fertilize');
+    get().pushToast(`⏩ ${n} tanaman langsung matang — ayo panen semuanya!`, 'success');
+  },
+
   restartTutorial: () => {
     const s = get();
     if (s.screen !== 'PLAYING') return;
     let farm = s.farm;
-    const hasEmptySoil = farm.gridObjects.some((o) => o.type === 'soil' && !o.crop);
-    if (!hasEmptySoil) {
+    // v1.23: praktik butuh 12 petak — lengkapi petak awal 4×3 yang kosong, lalu sisa tempat bebas di dalam pagar
+    const soilCount = () => farm.gridObjects.filter((o) => o.type === 'soil').length;
+    const addSoil = (x: number, z: number) => {
+      farm = { ...farm, gridObjects: [...farm.gridObjects, { id: makeId('soil'), type: 'soil', x, z, rot: 0, crop: null }] };
+    };
+    const obstacles = getActiveObstacles(farm.wilderness);
+    for (const [x, z] of STARTER_SOIL_CELLS) {
+      if (soilCount() >= TUT_PLOT_GOAL) break;
+      const idx = cellIndex(x, z);
+      if (!objectMapOf(farm.gridObjects).has(idx) && !obstacles.has(idx) && !RESERVED_CELLS.has(idx)) addSoil(x, z);
+    }
+    while (soilCount() < TUT_PLOT_GOAL) {
       const free = freePlacementCell(farm);
-      if (free !== null) {
-        farm = {
-          ...farm,
-          gridObjects: [...farm.gridObjects, { id: makeId('soil'), type: 'soil', x: cellX(free), z: cellZ(free), rot: 0, crop: null }],
-        };
-      }
+      if (free === null) break;
+      addSoil(cellX(free), cellZ(free));
+    }
+    if (!farm.gridObjects.some((o) => o.type === 'soil' && !o.crop)) {
+      const free = freePlacementCell(farm);
+      if (free !== null) addSoil(cellX(free), cellZ(free));
     }
     playerRuntime.traveled = 0;
     if (s.mode === 'visit') get().goHome();
     set({
       farm,
-      progress: { ...s.progress, coins: Math.max(40, s.progress.coins) },
+      // modal cukup untuk melengkapi 6 Wortel + 6 Tomat (+ cadangan kecil) → tidak pernah terkunci
+      progress: { ...s.progress, coins: Math.max(s.progress.coins, seedCostMissing(s.progress) + 30, 40) },
       tutorial: freshTutorial(true),
       reminder: null,
       mode: 'play',
@@ -2782,7 +3168,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     // v1.14 — tombol BUKA/TUTUP di jam: hanya men-toggle pada jam operasional & bukan hujan deras
     if (s.location !== 'farm') return deny('Kios ada di kebunmu — buka atau tutup kios saat kamu di kebun.');
     if (!isKioskHours(s.clockMinutes)) return deny('Sudah malam, kios tutup otomatis sampai jam 06:00.');
-    if (s.progress.weather.current === 'hujan_deras') return deny('Hujan deras — warga berteduh di rumah, kios sepi sampai hujan reda.');
+    if (s.progress.weather.current === 'hujan_deras') return deny(CLOSURE_TEXT.hujan_deras);
     get().setKioskOpen(!s.progress.kioskOpen);
   },
 
@@ -2901,13 +3287,15 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     get().resetInteractionState();
     playerRuntime.path = [];
     set({ traveling: true, travelTo: to, interaction: null, plantGesture: null, modals: closedModals(), workerTut: 'off' });
+    // antrean kios dibekukan saat meninggalkan kebun (tanpa Joko) → saat pulang, yang berjalan melanjutkan langkahnya
+    if (from === 'farm') freezeQueue();
     SoundEngine.play('motor');
     // Semua tujuan ada di sebelah KIRI kebun: berangkat ke -X, pulang masuk dari -X
     const depart = from === 'farm' ? FARM_DEPART_PATH : from === 'town' ? TOWN_DEPART_PATH : DISTRICT_DEPART_PATH;
     const arrive = to === 'farm' ? FARM_ARRIVE_PATH : to === 'town' ? TOWN_ARRIVE_PATH : DISTRICT_ARRIVE_PATH;
-    // Motor santai: naik (0,35 dtk) → melaju pelan lalu stabil (ease-in, 2,1 dtk) → layar transisi
-    // → di tujuan meluncur masuk & melambat halus (ease-out, 2,3 dtk) sampai berhenti di parkiran → turun.
-    beginTravel(from, depart, TRAVEL_MOUNT_MS, TRAVEL_DEPART_MS, 'in');
+    // Motor santai: naik (0,35 dtk) → mundur pelan keluar parkiran sambil berbelok (0,9 dtk) → berhenti → melaju
+    // maju (ease-in, 1,2 dtk) → layar transisi → di tujuan masuk dari kiri, belok halus & melambat (2,3 dtk) → turun.
+    beginTravel(from, depart, TRAVEL_MOUNT_MS, TRAVEL_DEPART_MS);
     window.setTimeout(() => set({ travelOverlay: true }), TRAVEL_OVERLAY_AT);
     window.setTimeout(() => {
       // Antrean pelanggan kios TIDAK dihapus saat pergi; saat pulang (tanpa Joko) yang masih berjalan dianggap sudah antre.
@@ -2917,9 +3305,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         npcs: to === 'farm' && !sellerOnDuty(cur) ? resumeQueue(cur.npcs, Date.now()) : cur.npcs,
         selectedObstacle: null,
       });
-      teleportPlayer(arrive[0][0], arrive[0][1]);
+      teleportPlayer(arrive[0].pts[0][0], arrive[0].pts[0][1]);
       cameraRuntime.snap = true;
-      beginTravel(to, arrive, TRAVEL_ARRIVE_DELAY_MS, TRAVEL_ARRIVE_MS, 'out');
+      beginTravel(to, arrive, TRAVEL_ARRIVE_DELAY_MS, TRAVEL_ARRIVE_MS);
       travelRuntime.mountAt = performance.now() + TRAVEL_ARRIVE_DELAY_MS;
     }, TRAVEL_SWITCH_AT);
     window.setTimeout(() => set({ travelOverlay: false }), TRAVEL_SWITCH_AT + TRAVEL_ARRIVE_DELAY_MS);
@@ -2985,10 +3373,11 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       return { ...o, crop: { ...o.crop, isWatered: true, wateredAt: now } };
     });
     if (changed === 0) return;
-    set({ farm: { ...s.farm, gridObjects, updatedAt: now } });
-    if (s.tutorial.active && s.tutorial.step === 'INTERACTIVE_WATER') {
-      get().pushToast('Hujan menyiram tanamanmu! Langkah siram selesai.', 'success');
+    const tutWater = s.tutorial.active && s.tutorial.step === 'INTERACTIVE_WATER';
+    set({ farm: { ...s.farm, gridObjects, updatedAt: now }, ...(tutWater ? { tutorial: { ...s.tutorial, watered: s.tutorial.watered + changed } } : {}) });
+    if (tutWater) {
       get().tutorialEvent('watered');
+      if (get().tutorial.step !== 'INTERACTIVE_WATER') get().pushToast('Hujan menyiram seluruh tanamanmu! Langkah siram selesai.', 'success');
     }
   },
 

@@ -36,6 +36,7 @@ export const GUIDE_IDS = [
   'highlight_kiosk_toggle',
   'guide_expand_land',
   'highlight_decor_farm_tools',
+  'highlight_kiosk_counter',
 ] as const;
 export type GuideId = (typeof GUIDE_IDS)[number];
 export const isGuideId = (v: unknown): v is GuideId => typeof v === 'string' && (GUIDE_IDS as readonly string[]).includes(v);
@@ -265,6 +266,16 @@ export const GUIDES: Record<GuideId, GuideMeta> = {
     level: 0,
     unlockText: 'Sejak awal',
   },
+  highlight_kiosk_counter: {
+    id: 'highlight_kiosk_counter',
+    name: 'Mode Etalase Kios',
+    emoji: '🧺',
+    kind: 'tutorial',
+    summary:
+      'Dekati Kios & tekan Jaga Kios untuk berjaga dari balik meja: ambil Kantong Plastik, ketuk keranjang anyaman berisi hasil panen sesuai pesanan pelanggan #1 di seberang meja, lalu BUNGKUS — kantong diikat & diserahkan ke tangannya. Kanopi, papan tanda, keranjang, kantong, slot tiket & bonus harga ikut Tier Kios (Kios Kayu 3 slot · Kios Buah Lebar 4 slot +10% · Pasar Mini Tropis 5 slot +25%), dan Joko yang aktif ikut membungkus di sudut meja (Lv. 1–3: tiap 2,2 / 1,6 / 1,1 detik). Waktu & cuaca terasa langsung: Jam Ramai Sore cerah (15:00–18:59) pelanggan +25%, mendung berangin = borong +1–2 item, hujan ringan = pelanggan −25% tapi Tip Hujan +15%, hujan deras & malam = kios tutup otomatis. Layani sebelum kesabaran pelanggan turun di bawah 50% untuk ⚡ Combo Layanan Kilat (mulai 2x: Tip +5% per tingkat, maks. +25%; putus bila ada pelanggan tidak sabar, pergi kecewa, atau tombol ULANG), dan ambil item emas ✨ Super di keranjang untuk Bonus Panen Super +20% harga item. Stok habis? Banner Panduan Restock mengantarmu naik motor ke Distrik Pasar Kota untuk membeli benih lagi.',
+    level: 0,
+    unlockText: 'Sejak awal',
+  },
   highlight_almanac_achievements: {
     id: 'highlight_almanac_achievements',
     name: 'Buku Panen & Pencapaian',
@@ -308,6 +319,8 @@ export const GUIDES: Record<GuideId, GuideMeta> = {
 export const GUIDE_ORDER: GuideId[] = [
   // v1.14 — fitur dasar: diperkenalkan di Tutorial Utama, di sini hanya untuk "Lihat Petunjuk" (tidak pernah muncul otomatis)
   'highlight_kiosk_toggle',
+  // v1.18 — Mode Etalase Kios: tampil saat etalase pertama kali dibuka setelah tutorial
+  'highlight_kiosk_counter',
   'guide_char_upgrade',
   'highlight_online_visit',
   'highlight_almanac_achievements',

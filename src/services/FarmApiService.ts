@@ -218,14 +218,16 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   'TOUR_CAMERA',
   'TOUR_CONTROLS',
   'MOVE',
-  'OPEN_MAIL_QUEST',
-  'MARKET_RESEARCH',
+  'READ_MAIL',
+  'OPEN_RESEARCH',
   'GO_TO_MOTORBIKE',
   'BUY_SEED_IN_TOWN',
   'RETURN_HOME_MOTORBIKE',
   'INTERACTIVE_PLANT',
   'INTERACTIVE_WATER',
+  'HARVEST_CROPS',
   'HARVEST_AND_SELL',
+  'CHECK_QUESTS',
   'KIOSK_CHOICE',
   'SLEEP_NEXT_DAY',
   'FINISH_GUIDE',
@@ -239,6 +241,9 @@ const LEGACY_STEPS: Record<string, TutorialStep> = {
   VISIT_TOWN_SHOP: 'GO_TO_MOTORBIKE',
   SLEEP_AND_RECAP: 'SLEEP_NEXT_DAY',
   HARVEST_OPEN_KIOSK_SELL: 'HARVEST_AND_SELL',
+  // langkah Surat & Riset versi lama → langkah Surat (v1.26: Surat & Riset kembali di awal praktik)
+  OPEN_MAIL_QUEST: 'READ_MAIL',
+  MARKET_RESEARCH: 'OPEN_RESEARCH',
 };
 
 const sanitizeTrend = (raw: unknown, level: number): MarketTrend => {
@@ -344,6 +349,8 @@ const sanitizeFlags = (raw: unknown): GameFlags => {
     harvesterInviteSent: Boolean(r.harvesterInviteSent),
     // v1.9 — save lama Lv. 3+ → surat Toko Pupuk, Hewan & Kandang dikirim saat dimuat
     balaiMailSent: Boolean(r.balaiMailSent),
+    // v1.23 — save lama: false → panduan 3 langkah di etalase tampil sekali untuk pemain lama juga
+    hasSeenKioskCounterTutorial: Boolean(r.hasSeenKioskCounterTutorial),
   };
 };
 
@@ -497,7 +504,10 @@ const sanitizeWave2 = (r: Record<string, unknown>, harvest: CropCounter, coins: 
 const sanitizeTutorial = (raw: unknown): TutorialState => {
   const r = isObj(raw) ? raw : {};
   const rawStep = typeof r.step === 'string' ? r.step : 'MOVE';
-  const step = TUTORIAL_STEPS.includes(rawStep as TutorialStep) ? (rawStep as TutorialStep) : (LEGACY_STEPS[rawStep] ?? 'MOVE');
+  let step = TUTORIAL_STEPS.includes(rawStep as TutorialStep) ? (rawStep as TutorialStep) : (LEGACY_STEPS[rawStep] ?? 'MOVE');
+  // v1.26 — save v1.25 yang berhenti di "Buka Surat" SETELAH penjualan pertama (sudah menyiram/memanen di tutorial):
+  // langkah Surat kini ada di awal → lanjutkan ke Cek Tugas Harian, bukan mengulang dari langkah 2
+  if (step === 'READ_MAIL' && (num(r.harvested, 0) > 0 || num(r.watered, 0) > 0)) step = 'CHECK_QUESTS';
   return {
     active: Boolean(r.active),
     step: r.awaitingReward === true ? 'FINISH_GUIDE' : step,
@@ -505,6 +515,9 @@ const sanitizeTutorial = (raw: unknown): TutorialState => {
     // v1.14 — fase bebas berkebun sampai 19:00 (save lama: false)
     freeFarm: r.freeFarm === true,
     freeFarmPrompt: r.freeFarmPrompt === true,
+    harvested: Math.max(0, Math.min(99, Math.floor(num(r.harvested, 0)))),
+    // v1.24 — save lama tanpa hitungan siram: 0 → progres dihitung ulang dari petak (tidak ada petak kering = selesai)
+    watered: Math.max(0, Math.min(99, Math.floor(num(r.watered, 0)))),
   };
 };
 

@@ -656,3 +656,474 @@ Semua perubahan tata letak hanya berlaku di `@media (max-height: 520px)` (HP lan
 
 ### Zona aman balon tutorial (HP landscape)
 - Balon Pak Tani (Tahap 2 dan mini-tutorial Distrik) pindah ke **atas 52px · kiri 64px** dengan lebar ≤ 288px, sehingga tidak menempel ke tombol Surat/Tugas.
+
+## Versi 1.18 — Mode Etalase Kios (Gaya Warung, Versi Perkebunan)
+
+### Akses masuk & keluar
+- Dekat Kios, tombol aksi kini **Jaga Kios**. Bila Joko sudah direkrut & aktif, tombolnya **Bantu Jaga**.
+  - Sub-teks menunjukkan status, misalnya *"2 pelanggan menunggu"*, *"Menunggu pelanggan"*, *"Kios tutup"*, atau *"Tutup · buka 06:00"*.
+  - Tombol ini menggantikan tombol *Layani Pelanggan* / *Buka Kios* lama.
+- Ketuk tombol itu untuk membuka **Mode Etalase Kios**: overlay layar penuh di atas `<Canvas>`. Dunia 3D tidak di-unmount, jadi jam, pelanggan, dan pekerja tetap berjalan.
+- Keluar lewat **Kembali ke Kebun** (kanan atas) atau tombol `Esc`. Isi meja kemasan yang belum diserahkan kembali ke rak.
+
+### 3 zona (muat 1 layar HP landscape 360–410px, tanpa scroll)
+1. **Atas**
+   - **Mini-HUD:** Koin, Jam + tombol **BUKA / TUTUP** kios, badge `Tier N • Nama Kios` (+ bonus harga), dan **Kembali ke Kebun**.
+   - **Baris tiket pesanan** `#1…#N`: badge 👑 VIP, ikon × jumlah, dan **bar kesabaran** hijau → kuning → merah (animasi CSS, tanpa setState per frame).
+     - #1 (paling lama menunggu) dipilih otomatis. Ketuk tiket lain untuk mendahulukan pelanggan lain; isi meja disesuaikan otomatis dan yang tidak dipesan kembali ke rak.
+     - Pelanggan yang masih berjalan tampil *"🚶 Sedang datang…"*.
+     - Antrean kosong menampilkan status ramah: *"Menunggu pelanggan mampir..."*, *"Kios sedang tutup — tekan BUKA…"*, *"Kios tutup malam…"*, *"Hujan deras…"*, atau *"Belum ada hasil panen…"*.
+2. **Tengah**
+   - **Rak etalase (±68%):** grid 5×2 berisi semua komoditas yang sudah terbuka atau ada stoknya, ditambah **Telur** bila punya kandang atau stok telur.
+     - Tiap wadah menampilkan ikon, nama, **badge stok** (stok keranjang − isi meja kemasan; redup bila 0), **harga satuan** (tren ×1,5 + bonus Tier Kios + Hari Pasar Raya), dan **🔥 Ramai** untuk komoditas tren.
+     - Ketuk wadah = +1 ke meja kemasan, dengan efek pop dan suara. Item yang tidak dipesan atau melebihi jumlah pesanan ditolak dengan petunjuk ramah.
+   - **Pelanggan (±32%):** avatar SVG berwarna sama dengan NPC 3D. Pelanggan VIP berpakaian Chef/Turis dengan cahaya emas.
+     - Nama, mis. *Bu Sari* atau *Chef Arif*, dan indikator antrean di belakangnya (`+2 antre`).
+     - **Balon dialog natural**, mis. *"Bungkusin 3 Jeruk dan 2 Tomat segar ya!"*, dengan checklist `🍊 2/3 · 🍅 0/2`.
+3. **Bawah**
+   - **Meja kemasan:** chip item, ketuk untuk mengembalikan 1 ke rak.
+   - **ULANG** mengosongkan meja kemasan.
+   - **BUNGKUS / SERAHKAN** redup dengan teks *"Pilih Sesuai Pesanan (2/5)"* selama isi belum cocok. Begitu cocok 100%, tombol menyala hijau: **`SERAHKAN • +145 Koin`** *untuk [nama]*.
+     - Saat ditekan, transaksi memakai penjualan resmi `serveCustomer`: Koin, EXP, Tugas Harian, statistik/Pencapaian, dan bonus VIP.
+     - Koin terbang ke pill Koin, lalu etalase otomatis pindah ke pelanggan berikutnya.
+- Rumus harga kini satu sumber (`saleQuote` di `systems/KioskCounter.ts`), dipakai penjualan pemain, Joko, dan tombol SERAHKAN, sehingga angkanya selalu sama.
+
+### Visual & slot mengikuti Tier Kios
+| Tier | Visual | Tiket |
+|---|---|---|
+| **1 · Kios Kayu** | Kanopi kain garis (warna kanopi kebunmu) bertepi lengkung, papan kayu hangat `#8B5A2B`/`#D9B38C`, wadah anyaman bambu, alas **kantong kertas** cokelat | 3 |
+| **2 · Kios Buah Lebar** | Kanopi lebih lebar + **deretan lampu gantung**, **rak kayu bertingkat dua**, **peti kayu** berlabel **papan tulis kapur**, **timbangan kuningan**, **keranjang belanja**, badge +10% | 4 |
+| **3 · Pasar Mini Tropis** | **Etalase kaca** berbingkai mahoni & **lis emas**, latar mahoni dengan **lampu sorot**, **papan nama kebunmu** + badge **+25% Harga Jual**, aksen daun tropis, **kotak premium berpita** (pita emas untuk VIP) | 5 |
+
+### Joko (Pekerja Penjual) — Co-Op Membantu Mengisi Kemasan
+- Saat etalase **tertutup**, Joko tetap berjualan otomatis seperti biasa.
+- Saat etalase **terbuka**, Joko **tidak** menyelesaikan pesanan diam-diam di latar, jadi pelanggan #1 tidak tiba-tiba hilang. Status Joko: *"🧺 Membantu bungkus di etalase"*.
+  - Joko memasukkan **1 item yang dibutuhkan** pelanggan aktif ke meja kemasan setiap **2,2 dtk (Lv. 1)**, **1,6 dtk (Lv. 2)**, atau **1,1 dtk (Lv. 3)**, selama stoknya ada.
+  - Wadah dan chip berkilau saat Joko menaruh item. Badge **`👨‍🌾 Joko Lv. X Membantu Bungkus`** punya bar progres.
+  - Pemain tetap bebas mengetuk sendiri dan menekan SERAHKAN.
+- Joko diistirahatkan di Kelola Pekerja → badge *"Joko diistirahatkan · bungkus manual"* (tanpa auto-isi). Belum direkrut → tanpa badge.
+- **Kembali ke Kebun** → Joko langsung melanjutkan jualan otomatisnya.
+
+### Tutorial & Panduan Fitur
+- **Langkah jual tutorial:**
+  - Teks: *"…tekan Jaga Kios, lalu BUKA kios di etalase."* Panah menunjuk **Jaga Kios**.
+  - Di dalam etalase panah berurutan ke **BUKA**, wadah yang dipesan (*"Ketuk Wortel!"*), lalu **Serahkan!**.
+  - Setelah diserahkan, tutorial lanjut ke langkah Buka/Tutup Kios dan etalase **menutup sendiri** (tanpa soft-lock).
+- **Panduan Fitur baru `highlight_kiosk_counter` — "Mode Etalase Kios"** (17 fitur):
+  - Muncul saat etalase pertama kali dibuka setelah tutorial.
+  - 3 langkah: Tiket Pesanan → Bungkus & Serahkan → Etalase ikut Tier Kios (+ bantuan Joko).
+  - **Lihat Petunjuk** dari luar etalase mengarahkan ke Kios.
+- Kartu baru **Mode Etalase Kios** di Cara Bermain.
+
+## Versi 1.19 — Rombak Visual Mode Etalase Kios (Konter Warung + Kantong Plastik)
+
+### Atas: kanopi kios dinamis + tiket pesanan menggantung
+- **Mini-HUD** ringkas: Koin, Jam + **BUKA / TUTUP**, badge `Tier N • Nama Kios` (Tier 3 + papan nama kebun + `+25% Harga Jual`), dan **Kembali ke Kebun**.
+- **Fasad atap & latar mengikuti `kioskTier`:**
+  | Tier | Atap & rangka | Latar area antrean | Tiket |
+  |---|---|---|---|
+  | **1 · Kios Kayu** | Kain kanopi bergelombang (warna kanopi kebunmu), balok & tiang kayu `#8B5A2B` | Jalan tanah, pagar kayu, pepohonan hijau | 3 |
+  | **2 · Kios Buah Lebar** | Kanopi lebih lebar + **deretan lampu gantung hangat**, rangka kayu berlapis | Jalan desa ramai: rumah warna-warni & bendera umbul-umbul | 4 |
+  | **3 · Pasar Mini Tropis** | Atap mahoni dengan **lis emas**, **lentera gantung** berayun, tiang mahoni berlis emas | Distrik pasar kota: gedung berjendela, umbul-umbul, lentera merah | 5 |
+- **Tiket krem menggantung** dengan tali di bawah balok kanopi (sedikit miring). Isinya nomor `#1…#N`, `👑 VIP`, ikon×jumlah, dan **✓ hijau otomatis** begitu item itu sudah lengkap di kantong pelanggan aktif. **Bar kesabaran** ada di tepi bawah tiket.
+
+### Tengah-kiri: lemari etalase kayu & kaca 2 tingkat
+- Grid 5×2 di dua papan rak, berbingkai khas tier: kayu pedesaan (T1), kayu pasar berlampu di atas etalase (T2), mahoni + lis emas + sorot lampu (T3). **Kaca** memantulkan cahaya tanpa menghalangi ketukan.
+- **Keranjang bundar berisi tumpukan ilustrasi** buah, sayur & telur (keranjang anyaman bambu T1, rotan T2, keramik putih berbingkai emas T3).
+  - Jumlah tumpukan ikut stok: 1 → 1 buah, 2 → 2, 3–4 → 3, ≥5 → 5.
+  - Stok 0 = keranjang kosong dan meredup.
+- **Papan label putih** di depan tiap keranjang berisi nama dan harga satuan (tren ×1,5 + bonus Tier + Hari Pasar Raya), plus badge **sisa stok** dan **🔥 Ramai**.
+
+### Tengah-kanan: antrean pelanggan beranimasi (= NPC 3D)
+- **`KioskCustomerSprite.tsx`** dibangun dari bagian yang **sama dengan model NPC 3D** (`getNpcGeometry`), memakai warna baju, celana, kulit, rambut, dan topi persis dari data NPC:
+  - Kepala besar dengan rambut, mata oval berkilau, pipi merah muda, dan senyum. Torso berpita celana, lengan baju dengan tangan, kaki celana, dan sepatu `#3E2723`.
+  - Topi lidah (warna topi), **caping** kerucut `#E8C25A`, **kerudung**, **topi koki** putih menggembung, **topi pantai** dengan pita merah muda dan bunga kuning, atau **cepol rambut** bila tanpa topi.
+  - **Celemek + syal merah + kancing** (Chef VIP), **kemeja bunga + kamera + kacamata hitam** (Turis VIP), **saku putih** (warga biasa). Pelanggan VIP diberi cahaya emas.
+- **#1** berdiri di depan konter dengan **animasi napas**, ditemani **balon dialog putih** bergaya warung, mis. *"Bungkusin 2 Wortel sama 1 Tomat segar, Bang!"*, dengan checklist live `🍊 0/3 · 🍅 0/2`.
+- **#2, #3, …** berjejer di belakang, makin kecil (efek perspektif), dengan **bulatan nomor** di atas kepala.
+- **Animasi real-time (transisi CSS `transform`, tanpa setState per frame):**
+  - Setelah dibungkus, #1 **tersenyum memegang kantong terikat** lalu **berjalan keluar ke kanan** dengan langkah kaki, ayunan lengan, dan badan naik-turun.
+  - #2 **berjalan maju** ke depan konter.
+  - Pelanggan baru **berjalan masuk dari kanan** ke ujung barisan.
+  - Mengetuk tiket lain membuat pelanggan itu berjalan ke depan konter.
+  - Pelanggan yang kesabarannya habis pergi **tanpa kantong dengan wajah sedih**.
+
+### Bawah: Meja Bungkus & mekanik Kantong Plastik
+- Meja kosong bertuliskan **"Ambil Kantong Plastik dulu"**. Tombol **Kantong Plastik** (tumpukan kantong) **berkedip lembut** selama pelanggan #1 menunggu.
+- Mengetuk buah sebelum mengambil plastik membuat tombol **Kantong Plastik memantul** dan muncul *"Ambil Kantong Plastik di kanan dulu!"*.
+- Setelah diambil, **kantong terbuka** muncul di tengah meja: **plastik pasar bening** (T1), **plastik berlabel "SEGAR"** (T2), atau **kantong belanja premium berpita** (T3, pita emas untuk VIP).
+  - Tiap item **melayang jatuh masuk** dan menumpuk di dalam kantong; tidak bisa melebihi jumlah pesanan.
+  - Chip `Jeruk ×2/3` di samping kantong bisa diketuk untuk mengembalikan 1 item.
+- **ULANG** mengosongkan kantong dan mengembalikan semua isinya ke etalase.
+- **BUNGKUS** menampilkan `BUNGKUS • [Nama] • [Total] Koin` dan menyala hijau begitu isi **100% sesuai pesanan**.
+  - Saat ditekan, kantong **diikat** dan terbang ke pelanggan, koin terbang ke pill Koin, dan muncul pil `+Koin · +EXP` (VIP: *"⭐ VIP puas!"*, menggantikan toast yang dulu menutupi balon). Koin, EXP, Tugas Harian, dan Pencapaian dicatat lewat penjualan resmi.
+  - Antrean langsung maju, dan pelanggan berikutnya butuh kantong baru.
+
+### Joko (Co-Op) · Tutorial · Panduan
+- **Joko aktif:** penjualan instan di latar tetap dijeda selama etalase terbuka.
+  - Joko **mengambilkan Kantong Plastik** bila meja belum ada plastiknya, lalu memasukkan 1 item pesanan tiap **2,2 / 1,6 / 1,1 dtk** (Lv. 1–3).
+  - Status di sudut meja: *"Joko Lv. X Mengambil Plastik / Membantu Bungkus"*. Tombol **Kembali ke Kebun** mengembalikan Joko ke jualan otomatis.
+- **Tutorial jual pertama** memandu berurutan: **Jaga Kios → BUKA → Ambil Kantong Plastik! → Ketuk Wortel! → Bungkus!**, lalu etalase menutup sendiri dan tutorial lanjut tanpa soft-lock.
+- Panduan Fitur **Mode Etalase Kios** dan kartu Cara Bermain diperbarui (langkah 2: *Kantong Plastik & Bungkus*).
+- Tes otomatis baru `e2e_v119` (120 cek) menggantikan `e2e_v118`, karena mekanik kantong mengubah alurnya.
+
+## Versi 1.20 — Mode Etalase Kios Sudut Pandang Penjual (First-Person POV)
+
+Mode Etalase Kios kini dilihat **dari balik meja pedagang**: satu ruang pandang yang menyatu, tanpa kotak dashboard terpisah. Susunannya 4 lapisan dari atas ke bawah (`KioskCounterModal.tsx`, grid satu kolom, semua muat 1 layar di 800×360 & 844×390).
+
+### 1 · Atas: kanopi, tiang, papan tanda & tiket menggantung
+- **Mini-HUD**: Koin, Jam + **BUKA / TUTUP**, badge `Tier N • Nama Kios` + pil **bonus harga jual permanen** (`+0%` redup di Tier 1, `+10%`, `+25%`), dan **Kembali ke Kebun**.
+- **Tiang kayu kiri & kanan** membingkai pandangan, **kanopi bergelombang** di atas, dan **papan tanda gantung** di tiang kanan yang naik kelas mengikuti Tier.
+- **Tiket krem** `#1…#3/4/5` menggantung di bawah kanopi: `👑 VIP`, ikon×jumlah dengan **✓ hijau** begitu item sudah lengkap di kantong, dan bar kesabaran.
+
+### 2 · Seberang meja: pelanggan setengah badan
+- `KioskCustomerSprite` punya mode **`bust`** (pinggang ke atas, tanpa kaki): warna baju, sabuk celana, kulit, rambut, topi & aksesori tetap **persis NPC 3D**. Potongan pinggang selalu tersembunyi di balik papan meja peti.
+- **#1** berdiri di tengah depan dengan animasi napas dan **tangan menunjuk/memilih**, dengan **balon dialog putih** di samping kepala (ucapan + checklist live).
+- **#2, #3, …** berdiri di belakang/samping, lebih kecil, dengan bulatan nomor di atas kepala.
+- Animasi transisi CSS: #1 yang dilayani tersenyum memegang **kantong terikat** lalu berjalan keluar ke kanan, #2 maju ke depan, pelanggan baru berjalan masuk dari samping.
+- Ukuran & posisi sprite dihitung dari jarak tepi bawah tiket ke bibir meja (ResizeObserver), sehingga **tidak ada ruang kosong raksasa**: kepala #1 tepat di bawah tiket, pinggang di balik peti.
+
+### 3 · Tengah: deretan peti kayu di atas meja
+- Tiap komoditas berupa **peti kayu** berisi tumpukan buah/sayur/telur (stok 1 → 1, 2 → 2, 3–4 → 3, ≥5 → 5; Tier 2 sampai 7 bila stok ≥ 7). Stok 0 = peti kosong redup.
+- **Label nama + harga** tertempel di papan depan peti, **stiker stok** di sudut kiri atas, dan stiker **🔥 Ramai** di sudut kanan atas. Semuanya menempel pada peti, tidak melayang.
+
+### 4 · Depan bawah: Meja Bungkus
+- Meja kosong menampilkan placeholder putus-putus **"Ambil Kantong Plastik dulu"**.
+- Mengetuk peti sebelum mengambil plastik membuat tumpukan **Kantong Plastik** memantul dan muncul *"Ambil Kantong Plastik dulu!"*.
+- Setelah diambil, kantong terbuka berdiri di tengah meja dan item melayang masuk, tidak pernah melebihi jumlah pesanan.
+- Kontrol kanan:
+  - **Kantong Plastik** berkedip saat meja kosong dan #1 menunggu.
+  - **ULANG** mengosongkan kantong.
+  - **`BUNGKUS • [Nama] • [Total] Koin`** hanya aktif bila isi 100% pas. Saat ditekan, kantong diikat dan diserahkan, lalu Koin/EXP/Tugas/Pencapaian dicatat lewat penjualan resmi dan antrean maju.
+
+### Sinkron Tier Kios (visual · slot · bonus)
+| Tier | Visual | Slot | Bonus |
+|---|---|---|---|
+| **1 · Kios Kayu** | Kanopi terpal bergaris (warna kanopi pemain), papan tanda kayu rustik *"Buah & Sayur Segar!"*, meja papan rustik, peti standar, plastik bening, latar jalan tanah & pepohonan | 3 | +0% |
+| **2 · Kios Buah Lebar** | Deretan peti lebih lebar & penuh, papan tanda berbingkai, **untaian lampu hangat** di bawah kanopi, **timbangan kuningan** di sudut meja, plastik berlabel SEGAR, latar jalan desa ramai | 4 | +10% |
+| **3 · Pasar Mini Tropis** | Mahoni berlis emas, **lampu sorot hangat** di atas tiap peti, papan nama berbingkai emas berisi **nama kebun + "+25% Harga Jual"**, **tanaman tropis mini**, kantong premium berpita (emas untuk VIP), latar pasar kota | 5 | +25% |
+
+### Joko · Tutorial · Panduan
+- **Joko:**
+  - Jualan otomatis di latar dijeda selama etalase terbuka.
+  - Di sudut Meja Bungkus tampil *"👨‍🌾 Joko Lv. X · Membantu Bungkus"*.
+  - Joko mengambil kantong bila belum ada, lalu memasukkan 1 item pesanan tiap 2,2 / 1,6 / 1,1 dtk (Lv. 1–3).
+  - Kembali ke Kebun → Joko melanjutkan jualan otomatis.
+- **Tutorial** tetap berurutan **Kantong Plastik → peti yang dipesan → BUNGKUS** tanpa soft-lock. Label panah untuk peti diletakkan di bawah peti, sehingga pelanggan & balon tetap terlihat.
+- **Panduan Fitur "Mode Etalase Kios"** dan kartu Cara Bermain diperbarui (balik meja, peti kayu, slot & bonus per Tier).
+- Tes otomatis baru `e2e_v120` (138 cek) menggantikan `e2e_v119`. Cek barunya meliputi: adegan menyatu tanpa kotak lama, sprite setengah badan tanpa kaki dengan pinggang tersembunyi, label/stiker menempel di peti, jarak kepala–tiket, balon di samping kepala, papan tanda/bonus/slot per Tier, dan Joko di sudut meja.
+
+## Versi 1.21 — Pelanggan Dewasa, Antrean Natural, Keranjang Melimpah & Kantong Plastik Realistis
+
+### 1 · Pelanggan #1 langsung memesan saat tiba
+- **Penyebab bug:** di dunia 3D, pelanggan baru berjalan ±10 dtk dari ujung jalan ke kios (`NPC_SPEED` 2,1). Di etalase 2D ia sudah tampak berdiri di depan meja, tetapi fasenya masih `WALKING_TO_SLOT`, sehingga balon pesanannya tidak muncul dan terasa menunggu pelanggan #2.
+- **Perbaikan:** selama Mode Etalase terbuka, `tickNpcs` membuat pelanggan tiba (`WAITING`) tepat setelah animasi jalan masuk 2D (`COUNTER_ARRIVE_MS` = 1,7 dtk). `counterSync` langsung memilihnya sebagai #1 dan balon pesanan muncul begitu ia sampai di depan meja, tanpa menunggu pelanggan lain.
+- *"Menunggu pelanggan mampir..."* hanya tampil bila antrean benar-benar kosong atau kios tutup.
+
+### 2 · Satu skala kanonik
+- Tinggi sprite #1 kini dihitung dari **baris grid etalase** (tetap per ukuran layar), tidak lagi dari isi tiket. Pelanggan pertama dan berikutnya selalu sama besar.
+- Semua antrean di belakang memakai skala tetap **0,86×**. Saat #2 maju ke depan, ukurannya bertambah halus selama berjalan, tidak melompat.
+
+### 3 · Jalan santai dari kiri atau kanan
+- Masuk, maju antrean, dan keluar memakai transisi **1,6 dtk `cubic-bezier(0.22, 1, 0.36, 1)`**, ditambah ayunan langkah `ks-walkbob` (±3 siklus per perjalanan), ayunan lengan, dan badan sedikit condong ke arah jalan.
+- Setiap pelanggan menyimpan **`entrySide`** (sisi jalan tempat ia muncul di dunia 3D). Ia masuk dari luar layar kiri (-110%) atau kanan (+110%), lalu pergi ke sisi tujuannya (`exitX`).
+- Saat BUNGKUS, #1 **berdiri menerima kantong dulu** (±1 dtk), baru berbalik pergi. #2 mulai maju saat #1 berbalik. Jadwal jalan dihitung sinkron di render, jadi jedanya ikut di frame yang sama.
+
+### 4 · Proporsi manusia dewasa
+- `KioskCustomerSprite` digambar ulang (viewBox 100×130):
+  - Kepala oval dewasa dengan rahang, alis, hidung, dan telinga; leher; bahu ±1,65× lebar kepala; torso penuh sampai garis meja.
+  - Lengan baju pendek, lengan bawah, dan tangan.
+- Pelanggan #1 **menunjuk ringan ke keranjang yang dipesan**. Sisi lengan dan sudutnya dihitung dari posisi keranjang di layar.
+
+### 5 · Profil NPC terpusat (3D = 2D)
+- `src/data/npcProfiles.ts` menyimpan id, nama, `gender`, `hasHijab`, warna kulit/baju/celana, jenis topi, `hairStyle`, dan VIP.
+- **Validasi ketat nama ↔ gender:**
+  - Laki-laki: Pak/Mas/Bang/Tuan dan Chef Arif.
+  - Perempuan: Bu/Mbak/Kak/Nyonya, termasuk Nyonya Clara (Turis VIP).
+  - Nama disimpan saat pelanggan muncul, tidak kembar dalam satu antrean, dan **tidak ada lagi "Bu Sari" laki-laki**.
+- **Variasi penampilan:**
+  - Perempuan: **berkerudung** (pastel/hangat, menutup kepala dan leher, menjuntai rapi di dada), rambut **kuncir kuda / sebahu / cepol**, atau topi kebun.
+  - Laki-laki: rambut pendek rapi, **peci** hitam, topi cap, caping, atau topi koki (VIP).
+- Model 3D (`AssetRegistry.getNpcGeometry`) dan ilustrasi 2D memakai `resolveLook` yang sama:
+  - Juntaian kerudung di dada (tanpa saku), kuncir kuda di sisi kanan-belakang dengan ikat rambut, dan rambut sebahu.
+  - Data lama tanpa gender disimpulkan secara deterministik dari tampilannya.
+- Pekerja (Budi/Siti/Joko/Rina) dan warga kota diberi gender eksplisit.
+
+### 6 · Keranjang anyaman melimpah sesuai stok
+- Deretan peti diganti **keranjang anyaman** (bambu T1 · rotan T2 · mahoni berlis emas T3) dengan bukaan oval yang memperlihatkan isinya. Kepadatan mengikuti stok aktual:
+  | Stok | Tampilan |
+  |---|---|
+  | 0 | keranjang kosong (anyaman dalam terlihat) & redup |
+  | 1–3 | lapisan dasar di dalam keranjang (1–3 buah) |
+  | 4–8 | penuh rata bibir keranjang (7 buah) |
+  | ≥ 9 | **melimpah menggunung** di atas bibir keranjang (13 buah) |
+- Badge stok dan 🔥 Ramai menempel di **bibir depan** keranjang. Label nama + harga ada di badan depannya.
+
+### 7 · Kantong Plastik belanja realistis
+- Kantong semi-transparan berlipat dengan **dua gagang kiri-kanan**, lipatan alami, dan kilau tipis. Isi tampil di antara lapisan plastik belakang dan depan.
+- Gaya per Tier:
+  - T1: plastik pasar bening.
+  - T2: plastik hijau berlabel SEGAR.
+  - T3: kantong premium krem berpita (pita emas untuk VIP).
+- **Tahapan animasi:**
+  1. **Diambil:** plastik terbentang dari lipatan pipih lalu mengembang di tengah meja (`kc-unfold`).
+  2. **Diisi:** tiap item **melesat dari keranjangnya** ke mulut plastik dan tersusun dengan **ukuran normal** (±22 px, bukan ikon mini). Plastik bergoyang ringan setiap kali item masuk.
+  3. **BUNGKUS:**
+     - Kedua gagang ditarik dan **diikat simpul** di atas kantong (pita meletup di T3), lalu kantong terangkat sedikit.
+     - Kantong diserahkan dan simpulnya mendarat **tepat di tangan pelanggan #1**. Ia tersenyum memegangnya, lalu berjalan pergi.
+- Perk Tier Kios (3/4/5 slot, +0/10/25%), bantuan Joko, dan tutorial (Kantong Plastik → keranjang → BUNGKUS) tetap utuh. Etalase tutorial kini menutup sendiri setelah serah terima selesai.
+- Tes otomatis baru `e2e_v121` menggantikan `e2e_v120`.
+
+## Versi 1.22 — Latar Kebun Seragam, Waktu Pagi–Malam & Cuaca Dinamis di Etalase Kios
+
+### Latar kebun di semua Tier
+- Latar di seberang meja kini **sama di Tier 1–3**: tepi kebun tempat kios berdiri di peta. Isinya jalan tanah di depan kios, pagar kayu kebun, perbukitan hijau, semak, pepohonan rindang, dan dua pohon kelapa.
+- **Gedung kota di Tier 3 dan deretan rumah di Tier 2 dihapus.** Yang berubah saat upgrade hanya **bangunan & perlengkapan kios**:
+  - **T1 · Kios Kayu:** kanopi terpal bergaris, tiang/balok kayu, papan rustik "Buah & Sayur Segar!", bohlam gantung sederhana; 3 slot, +0%.
+  - **T2 · Kios Buah Lebar:** kanopi lebar dengan deretan bohlam hangat, tiang berlapis, papan berbingkai, timbangan kuningan; 4 slot, +10%.
+  - **T3 · Pasar Mini Tropis:** mahoni berlis emas, lentera gantung, papan nama emas berisi nama kebun + "+25% Harga Jual", tanaman tropis mini, kantong premium berpita; 5 slot, +25%.
+- Lentera dan bohlam kini menggantung di tali di sisi tiang (di bawah tiket), sehingga nyalanya terlihat.
+
+### Waktu Pagi–Malam real-time (`src/systems/KioskEnv.ts`)
+| Waktu | Langit & suasana | Lampu kios |
+|---|---|---|
+| **Pagi** 06:00–10:59 | biru muda hangat, matahari pagi di kiri | mati |
+| **Siang** 11:00–14:59 | biru cerah terang, matahari tinggi | mati |
+| **Sore** 15:00–18:59 | amber → coral → biru senja, matahari jingga turun ke kanan | **temaram mulai 17:30** |
+| **Malam** 19:00–05:59 | indigo gelap berbintang + **bulan sabit**; pohon & jalan meredup | **terang hangat** + cahaya hangat di meja & keranjang |
+- Semua berubah langsung saat jam berjalan, termasuk ketika pemain sedang di dalam etalase. Pukul 19:00 langit menjadi malam, lampu menyala, kios tutup sendiri, dan pelanggan pulang.
+- Lapisan langit berganti dengan transisi CSS 2,4 dtk. Posisi matahari diperbarui tiap 30 menit in-game. Tidak ada `setState` per frame.
+
+### Cuaca dinamis: visual + efek gameplay nyata
+- **Pill Status Waktu & Cuaca** di Mini-HUD, misalnya `☀️ Cerah • Pagi`, `☀️ Cerah • Sore Ramai`, `⛅ Mendung • Siang`, `🌧️ Hujan Ringan • +15% Tip`, `⛈️ Hujan Deras • Kios Tutup`, `🌙 Cerah • Malam`.
+- Efek yang sedang berlaku juga diumumkan lewat notifikasi saat etalase dibuka atau saat cuaca/waktu berubah. Selama etalase terbuka, notifikasi tampil di atas baris tiket, tidak menutupi wajah pelanggan.
+
+| Cuaca | Visual | Efek gameplay |
+|---|---|---|
+| **Cerah** | langit bersih, awan putih bergerak perlahan | normal; **Jam Ramai Sore 15:00–18:59 → pelanggan datang 25% lebih cepat** |
+| **Mendung (berangin)** | langit kelabu, awan gelap lebih cepat, **dedaunan, papan tanda & lentera bergoyang angin** | pelanggan cenderung **memborong +1–2 item** (75% peluang, tidak melebihi stok) |
+| **Gerimis / Hujan ringan** | langit gelap, **rintik hujan miring** di latar (di belakang kanopi: meja & buah tetap kering), jalan tanah basah berkilau & genangan, **pelanggan berpayung** (warna sama dengan payung 3D) | pelanggan **25% lebih jarang**, tapi setiap pesanan memberi **Bonus Tip Hujan +15% Koin**, terlihat di chip `☔ +15% Tip Hujan` pada tombol BUNGKUS dan di notifikasi koin |
+| **Hujan Deras** | hujan lebat + **kilatan petir** | **kios otomatis TUTUP**, tanpa pelanggan baru, papan **TUTUP** + *"Hujan deras — kios tutup sementara sampai reda ⛈️"* |
+| **Malam** | langit berbintang & bulan sabit | **kios TUTUP**, papan + *"Kios tutup malam — buka lagi pukul 06:00 🌙"* |
+
+- Tip dihitung di `saleQuote` (rumus tunggal), jadi berlaku sama untuk BUNGKUS di etalase, layanan langsung di kebun, dan jualan otomatis Joko.
+- Laju kedatangan memakai `customerSpawnGap` di `tickNpcs`.
+- Saat hujan deras, pilihan BUKA pemain tetap tersimpan. Begitu hujan reda di jam operasional, kios **otomatis kembali siap melayani**.
+- Tes otomatis baru `e2e_v122` (238 cek) menggantikan `e2e_v121` dan tetap memuat seluruh cek v1.21.
+
+## Versi 1.23 — 12 Petak, Tutorial Belanja di Pasar Kota, Animasi Pelanggan, Combo & Kualitas Super
+
+### Lahan awal & tutorial praktik baru
+- **New Game langsung punya 12 petak tanah** rapi 4×3 (x15–18 · z28–30) di kiri jalan setapak utama. Tanah bisa dilalui, jadi semua petak terjangkau dari jalan depan rumah, jalan utama, dan lorong di bawahnya.
+- **Modal awal 200 Koin tanpa benih awal**: cukup untuk 6 benih Wortel (60) + 6 benih Tomat (90) + cadangan 50, jadi pemain tidak terkunci. Bila sisa Koin kurang untuk melengkapi 6 + 6 benih, Pak Tani otomatis menambah modal.
+- Tahap 1 (Kenalan Tombol, tombol **Langsung Praktik** + banner pengingat 8 dtk) tetap sama. **Tahap 2 · Praktik** (tombol kecil **Lewati Semua**) kini 10 langkah:
+  1. Gerak → naik motor ke **Distrik Pasar Kota**.
+  2. Beli **6 benih Wortel + 6 benih Tomat** di Toko Benih. Panah menuntun tombol +5 lalu +1. Progres `Benih Wortel: X/6` · `Benih Tomat: Y/6` tampil di balon Pak Tani dan di toko.
+  3. Pulang naik motor.
+  4. Tanam 12 petak (`Tertanam: X/12`).
+  5. Ambil air di Sumur (1 ember = 6 siraman) dan siram ke-12 petak (`Disiram: X/12`, `🪣 Ember n/6`).
+  6. **Panen** sampai semua masuk keranjang (`Dipanen: X/12`). Tunggu sebentar (tanaman yang disiram tumbuh kilat) atau tekan **Percepat**.
+  7. Buka kios → **Jaga Kios** → layani pelanggan pertama.
+  8. Buka/Tutup Kios.
+  9. Tidur.
+- Langkah Surat & Riset Pasar tidak lagi dipraktikkan (tetap dikenalkan di Tahap 1 & Panduan Fitur).
+- Save lama yang tersimpan di langkah tersebut otomatis dilanjutkan ke "naik motor ke Pasar Kota".
+- **Ulangi Tutorial** melengkapi petak menjadi 12 dan Koin untuk benih yang kurang.
+- **Pesanan tutorial/hari pertama bervariasi acak**: Wortel saja, Tomat saja, atau Wortel + Tomat (1–2 buah). Pesanan kombinasi pelanggan biasa memakai balon 3D dua komoditas.
+- **Panduan Restock**: saat kios buka/dijaga tetapi stok komoditas yang dipesan 0, banner bergaya pengingat muncul di kebun dan sebagai kartu di etalase: *"Stok panen habis! Naik motor ke **Distrik Pasar Kota** untuk membeli benih **Wortel** atau **Tomat** lagi, lalu tanam ulang di kebun."* Banner punya tombol cepat **Naik Motor ke Pasar Kota** dan tombol ×.
+
+### Animasi pelanggan etalase
+- **Jalan masuk 1,9 dtk dari luar layar**: −120% di kiri atau +120% di kanan, sesuai `entrySide`. Gerakannya `cubic-bezier(0.22, 1, 0.36, 1)` dengan ayunan langkah vertikal. #1 langsung menampilkan balon pesanan begitu tiba.
+- **Status `leaving` setelah BUNGKUS**: pelanggan tidak langsung dihapus. Ia tersenyum menerima kantong terikat, **berbalik badan** (sprite tampak belakang baru: rambut/kerudung/topi dari belakang, menenteng kantong di sisi badan), lalu berjalan santai keluar layar selama 1,9 dtk. Elemen baru dihapus dari DOM setelahnya.
+- #2 maju menggantikan dengan ukuran dewasa seragam serta gender & kerudung yang sesuai profil.
+- Pelanggan yang pergi kecewa juga berbalik dan pergi tanpa kantong.
+
+### Panduan Kios interaktif 3 langkah
+- Tampil sekali di dalam etalase untuk pemain baru maupun lama. Statusnya disimpan di flag `hasSeenKioskCounterTutorial`.
+- Ada tombol kecil **Lewati Panduan**. Panduan selesai pada penjualan pertama.
+- Cincin sorot mengikuti target:
+  1. **Kantong Plastik** — "Ketuk **Kantong Plastik** dulu untuk menyiapkan bungkus di meja."
+  2. **Keranjang yang dipesan** — "Ketuk keranjang **Wortel / Tomat** sesuai pesanan pelanggan."
+  3. **BUNGKUS** — "Pesanan lengkap! Tekan **BUNGKUS** untuk mengikat plastik & serahkan ke pelanggan."
+- Kartu panduan berada di langit kanan panggung: tidak menutupi balon pesanan, keranjang, atau tombol.
+
+### Fitur baru kios
+- **⚡ Combo Layanan Kilat** (`kioskComboStreak`):
+  - BUNGKUS saat kesabaran pelanggan ≥ 50% → combo +1.
+  - Mulai 2x tampil lencana `⚡ Combo 3x • +10% Tip` di Meja Bungkus.
+  - Bonus +5% per tingkat dari harga dasar (2x +5% … **maks. +25% di 6x+**). Chip `⚡ +X%` di tombol BUNGKUS menunjukkan bonus berikutnya.
+  - Combo putus bila ada pelanggan yang kesabarannya turun di bawah 50% sebelum dilayani, pelanggan pergi kecewa, atau tombol **ULANG** ditekan.
+- **✨ Kualitas Super**:
+  - Pada keranjang yang dipesan (stok ≥ 1), ±28% muncul 1 item emas `✨ Super` (deterministik per pelanggan).
+  - Mengetuknya memasukkan item emas berkilau ke kantong (dengan bunyi lonceng), memberi **+20% harga item itu**, dan menampilkan chip `✨ +Bonus Panen Super` di BUNGKUS.
+- Combo & Super dihitung di `saleQuote` (rumus tunggal); rincian bonus tampil di notifikasi koin.
+- **SFX kios** `src/audio/kioskSfx.ts` (100% sintetis Web Audio, lewat jalur SFX SoundEngine → ikut Volume SFX & Bisukan):
+  - kresek plastik
+  - "pop" bernada naik per item
+  - lonceng halus untuk item Super
+  - ikat + denting koin (+ akor naik saat Combo aktif)
+  - bel konter kecil saat pelanggan VIP tiba
+- Semua fitur lama tetap: POV balik meja, latar kebun, visual & bonus Tier 1–3, waktu & cuaca, Joko.
+- Tes otomatis baru `e2e_v123` (361 cek di 800×360 & 844×390) menggantikan `e2e_v122` dan tetap memuat seluruh cek v1.22; regresi 16 suite (1.432 cek) hijau.
+
+## Versi 1.24 — Perbaikan Soft-Lock Tutorial: Siram (6/10) & Panen (7/10)
+
+**Masalahnya:** tanaman tetap tumbuh tanpa air (air hanya mempercepat). Petak yang belum disiram bisa keburu matang sendiri, atau pemain memanen tanaman yang sudah matang sebelum semua petak selesai disiram. Akibatnya balon Pak Tani sudah menampilkan `Disiram: 12/12 ✓`, tetapi langkah baru diperiksa saat ada siraman berikutnya — yang tidak pernah terjadi lagi. Tutorial pun macet.
+
+**Perbaikan (`src/systems/TutorialGoals.ts`, `useGameStore.ts`, `GameLoops.ts`, `Interactions.ts`):**
+- **Syarat langkah Siram = angka di UI.**
+  - Hitungan kumulatif baru `tutorial.watered` bertambah tiap siraman, termasuk siraman hujan, selama langkah Siram.
+  - `Disiram` = maks(hitungan kumulatif, 12 − petak yang masih kering).
+  - Langkah lanjut bila `Disiram ≥ 12`, **atau** tidak ada lagi petak kering (tanaman yang tersisa sudah basah, sudah matang, atau sudah dipanen).
+- **Langkah Panen anti-macet.**
+  - `Dipanen` = maks(panen yang tercatat selama praktik, 12 − tanaman yang masih di lahan).
+  - Bila lahan sudah kosong (hasilnya sudah di keranjang, mis. 31/50), langkah Panen langsung dianggap selesai dan tutorial lanjut ke Kios.
+  - Panen yang terlanjur dilakukan saat langkah Tanam/Siram tetap dihitung.
+- **Pengecekan otomatis:**
+  - Target langkah hitungan (benih 6+6 · tanam/siram/panen 12) kini diperiksa ulang **tiap 0,5 dtk** tanpa menunggu aksi pemain.
+  - Juga diperiksa setelah setiap panen.
+  - Juga diperiksa **saat save dimuat**, jadi save yang sedang tertahan di `Disiram: 12/12 ✓` langsung lanjut begitu halaman dimuat ulang.
+- **Prioritas Siram:** selama langkah Siram belum 12/12, tombol aksi di dekat tanaman kering selalu menjadi **Tahan Siram**, bukan Panen. Tanaman yang keburu matang di sebelahnya jadi tidak terpanen tanpa sengaja.
+- Save lama tanpa hitungan siram aman: nilainya 0, dan progres dihitung ulang dari kondisi petak.
+- Tes baru `e2e_v124` (36 cek, 844×390 & 800×360) menguji tiga jenis save macet yang dimuat ulang, permainan baru dengan tanaman matang duluan & panen tak sengaja, prioritas Siram, dan langkah Panen saat lahan kosong.
+
+## Versi 1.25 — Pelanggan Berjalan Pelan, Tutorial Surat & Tugas Harian, Lalu Lintas per Zona, Warga Melintas
+
+**1. Pelanggan berjalan pelan menuju kios**
+- **Dunia 3D:**
+  - Pelanggan muncul di ujung jalan desa (x 0,5 atau 39,5) dan berjalan santai ±2,1 u/dtk ke titik antrean, tanpa teleport atau lari.
+  - Pelanggan baru masuk antrean aktif dan menampilkan pesanan **setelah benar-benar tiba**.
+  - Selama masih berjalan, Etalase hanya menampilkan tiket `🚶 Sedang datang…`.
+- **Mode Etalase:**
+  - Pelanggan yang tiba dipasang dulu di luar layar (−120% / +120%) pada frame pertama (pemasangan dua tahap via `requestAnimationFrame`).
+  - Ia lalu berjalan masuk **2,2 dtk** dengan ayunan langkah, berhenti di slotnya, baru membuka balon pesanan.
+  - Setelah `BUNGKUS`, pelanggan berbalik membawa kantong terikat dan berjalan keluar layar selama **2,2 dtk**.
+
+**2. Tutorial: Buka Surat & Cek Tugas Harian (kembali wajib)**
+- Setelah penjualan kios pertama, dan sebelum Tidur, ada dua langkah baru:
+  - **Buka Surat:** tombol `Surat` disorot. Langkah lanjut saat kotak Surat terbuka.
+  - **Cek Tugas Harian:** tombol `Tugas` disorot. Langkah lanjut saat jendela Tugas terbuka.
+- Tutorial kini 12 langkah. Titik progres `1/12 … 12/12` akurat, dan `Lewati Semua` tetap tersedia.
+- Save lama di langkah mana pun tetap aman.
+
+**3. Jalan & lalu lintas per zona (`src/world/RoadTraffic.tsx`)**
+
+| Zona | Jalan | Lalu lintas |
+|---|---|---|
+| Kebun Kita | Jalan desa dua lajur, jejak ban, marka putus-putus | Pejalan kaki di tepi, motor dua arah di tengah, **tanpa mobil** |
+| Area Pak Tani | Jalan dilebarkan selebar distrik, bahu jalan | Pejalan kaki & motor saja, **tanpa mobil** |
+| Kota Pasar | Dua lajur lebar: kerb, garis tepi putih, marka tengah kuning, zebra cross | Sedan & pikap pasar, motor, pejalan kaki di trotoar, dua arah |
+
+- **Kendaraan:**
+  - Motor skuter low-poly: roda berputar, pengendara berhelm.
+  - Mobil sedan dan pikap: lampu depan menyala sore, malam, atau saat langit gelap.
+- **Jarak aman:** kendaraan di lajur yang sama menjaga jarak aman, melambat di belakang kendaraan lain, dan berhenti bila pemain berada di lajurnya.
+- **Performa:**
+  - Maks **5 entitas aktif per zona**, dari pool tetap (mesh gabungan + InstancedMesh untuk roda & lampu).
+  - Gerak hanya lewat `ref.position/rotation` di `useFrame`, **tanpa setState**.
+  - Hanya zona yang sedang dikunjungi yang diperbarui.
+
+**4. Warga sekadar melintas**
+- **Dunia 3D:** peran `passerby` (pria, wanita berambut, wanita berhijab) berjalan dari ujung ke ujung di ketiga zona tanpa mampir ke kios. Saat hujan deras mereka tidak muncul, dan saat hujan ringan mereka berpayung.
+- **Mode Etalase:**
+  - Tiap **6–11 dtk** muncul pejalan kaki setengah badan, atau pengendara motor di kejauhan, melintas di jalan belakang antrean (kiri↔kanan) tanpa berhenti.
+  - Hanya animasi CSS `transform`. Maks 3 sekaligus, tidak muncul malam hari atau hujan deras.
+- Tes baru `e2e_v125` (70 cek, 844×390 & 800×360) menguji jalan kaki 3D, masuk/pergi di etalase, tutorial Surat & Tugas, lalu lintas tiap zona, dan warga melintas. Regresi penuh: 18 suite, 1.540 cek lulus.
+
+## Versi 1.26 — Kemudi Motor, Jalan Tanah Desa, Tutorial Surat & Riset di Awal, Langkah Berjalan Nyata, Pelanggan Datang Pelan
+
+**1. Kemudi motor konsisten (`src/systems/Travel.ts`, `src/world/Motorbike.tsx`)**
+- **Satu konvensi arah:** `heading = atan2(dx, dz)` dan maju = `(sin h, cos h)`. Sama dengan jalan kaki, dan sama dengan arah lampu depan mesh motor (+Z lokal).
+- **Tikungan halus:** rute motor terdiri dari beberapa leg yang tikungannya dibulatkan (Bezier) lalu disampel rapat. Arah hadap selalu = garis singgung lintasan, tanpa lompatan 45°/90°.
+- **Berangkat:** motor dimundurkan pelan keluar parkiran sambil berbelok (0,9 dtk, laju trapesium), berhenti, lalu melaju maju. Tidak lagi berputar 180° seketika.
+  - Kebun: lajur ke barat. Kota: lajur kiri jalan. Pak Tani: lajur kiri.
+  - Total waktu perjalanan tidak berubah.
+- **Tiba:** belok halus masuk parkiran dan berhenti tepat dengan arah parkir.
+- **Detail visual:**
+  - Kedua roda berputar sesuai jarak tempuh (mundur = berputar balik).
+  - Setang + garpu + roda depan berbelok mengikuti kelengkungan jalan.
+  - Badan motor dan pengendara miring di tikungan.
+  - Pengendara selalu menghadap setang.
+- **Catatan:** saat naik motor, perjalanan berjalan otomatis (tidak dikemudikan dengan joystick).
+
+**2. Jalan tanah alami di Kebun Kita & Area Pak Tani**
+- **Marka dihapus:** semua garis putih putus-putus/marka dihapus dari kedua area.
+- **Tekstur jalan tanah pedesaan:**
+  - Gradasi tanah tanpa batas lajur yang tegas.
+  - Bercak tanah aus di bagian yang sering dilalui.
+  - Alur ban samar bergelombang.
+  - Kerikil, dan rumpun rumput di tepi jalan.
+  - Parkir motor Pak Tani berbingkai batu.
+- **Marka jalan hanya di Distrik Pasar Kota:** garis tepi putih, marka tengah kuning, zebra cross.
+- **Lalu lintas Kebun & Pak Tani:** hanya motor, lewat sesekali (jeda 7–14 dtk), santai (2,6–3,4 u/dtk), di lajur kiri/kanan jalan tanah. Pejalan kaki tetap ada.
+- **Lalu lintas Kota:** lajur kiri ala Indonesia (arah timur di sisi utara, arah barat di sisi selatan).
+
+**3. Tutorial Tahap 2 — 11 langkah baru**
+
+| # | Langkah |
+|---|---|
+| 1 | Gerak |
+| 2 | **Cek Surat dari Pak Tani** — sorot `Surat`, lanjut saat surat dibuka |
+| 3 | **Tekan `Riset`** (baru) — sorot tombol kanan atas, lanjut saat Riset dibuka |
+| 4 | Ke Distrik Pasar Kota |
+| 5 | Beli 6 Wortel + 6 Tomat lalu pulang |
+| 6 | Tanam 12 |
+| 7 | Siram |
+| 8 | Panen |
+| 9 | Jaga Kios |
+| 10 | Tugas Harian |
+| 11 | Istirahat (Buka/Tutup Kios → Tidur) |
+
+- Titik progres `1/11 … 11/11` akurat, dan `Lewati Semua` tetap tersedia.
+- Langkah Surat di akhir tutorial dihapus.
+- Save v1.25 yang berhenti di "Buka Surat" setelah penjualan pertama otomatis dilanjutkan ke Tugas Harian.
+
+**4. Langkah berjalan nyata di Mode Etalase**
+
+| Animasi | Gerakan |
+|---|---|
+| `kioskWalkStride` | Bahu & badan naik-turun tiap telapak menapak, condong ke arah jalan, bahu berayun kiri/kanan |
+| `kioskArmSwing` / `kioskArmSwingAlt` | Lengan kiri & kanan berayun bergantian ±17° dari pangkal bahu |
+| `kioskHeadBob` | Kepala, rambut, topi & kerudung ikut memantul |
+
+- Dipakai pelanggan yang berjalan masuk dan keluar (tampak belakang menenteng kantong) serta warga yang melintas di latar.
+
+**5. Pelanggan datang pelan (tanpa kedatangan "kilat")**
+- **Dunia 3D:**
+  - Calon pembeli berjalan **1,55 u/dtk** dari ujung jalan tanah, dengan irama langkah kaki ikut melambat.
+  - Ia baru masuk antrean dan memesan setelah jaraknya ke titik antrean **< 0,35**.
+- **Pulang dari kota/kunjungan:** pelanggan yang sedang berjalan **melanjutkan langkahnya** (tidak lagi "teleport" ke depan kios).
+- **Mode Etalase:**
+  - Pelanggan mulai dari luar layar **±125%**, berjalan masuk **2,8 dtk** dengan kecepatan tetap (`linear`) disertai langkah & ayunan tangan.
+  - Balon pesanan baru muncul setelah ia sampai. BUNGKUS baru bisa diserahkan setelah ia berdiri di depan meja.
+  - Saat etalase dibuka, panggung jalan kebun tampil tenang dulu (0,6 dtk), lalu pelanggan yang sudah mengantre berjalan masuk satu per satu (selang 0,7 dtk). Tidak ada lagi yang langsung berdiri di depan meja.
+  - Setelah BUNGKUS, pelanggan berbalik dan berjalan santai keluar layar **2,5 dtk** sebelum dihapus.
+- Tes baru `e2e_v126` (86 cek, 844×390 & 800×360) menguji kemudi motor di 4 rute, jalan tanah tanpa marka, urutan 11 langkah tutorial, animasi langkah di etalase, dan kedatangan pelanggan yang pelan. Regresi penuh: 19 suite, 1.626 cek lulus. Suite lama yang menguji fitur lain memakai `window.__TA_FAST_COUNTER` untuk melewati jalan-masuk saat etalase dibuka.
+
+## Versi 1.27 — Warga Melintas Berjalan Alami di Balik Pagar (Mode Etalase)
+
+**1. Menghadap arah jalan (tampak samping / serong)**
+- Warga yang sekadar lewat di latar Mode Etalase tidak lagi menghadap lurus ke kamera sambil bergeser menyamping.
+- `KioskCustomerSprite` punya tampak baru `facing="side"`: profil menghadap kanan dengan dahi, hidung, bibir, dagu, satu mata, dan alis yang menghadap ke depan.
+- Saat berjalan ke kiri, sprite otomatis dibalik horizontal.
+- Detailnya ikut menghadap arah langkah:
+  - Lidah topi cap menjorok ke depan, dan caping, peci, maupun topi kebun mengikuti profil kepala.
+  - Kerudung membingkai wajah dari samping dan menjuntai di dada serta punggung.
+  - Kuncir kuda, rambut sebahu, dan cepol berada di belakang kepala.
+
+**2. Siklus jalan penuh (`walking` / `isWalking`)**
+- **Ayunan lengan:** lengan dekat dan lengan jauh (sedikit lebih gelap) berayun depan–belakang berlawanan arah dari poros bahu, ±30° (`kioskSideArm` / `kioskSideArmAlt`).
+- **Pantulan langkah:** badan naik-turun di tiap tumpuan kaki, condong ±3° ke arah jalan (`kioskWalkStride`).
+- **Kepala & aksesori:** kepala beserta topi/kerudung memantul lembut (`kioskHeadBob`); kuncir kuda dan juntai kerudung bergoyang mengikuti langkah (`kioskTailSway`).
+- **Irama langkah:** mengikuti kecepatan menyeberang (satu siklus ±0,85–1,2 dtk), jadi kaki tidak tampak "meluncur".
+- **Saat gerimis:** lengan dekat memegang payung, sementara lengan jauh dan badan tetap melangkah.
+
+**3. Kedalaman & tempo**
+- Lanskap etalase kini terdiri dari dua lapis: bukit, pohon, dan **jalan tanah desa di balik pagar** → warga melintas → semak, tepi rumput, pagar kayu, dan jalan depan kios.
+- Pinggang ke bawah warga tertutup pagar, sedangkan badan atas dan kepala terlihat di atas pagar.
+- Skala perspektif **0,70×** ukuran pelanggan di depan meja. Warga menyeberang dari luar tepi layar ke luar tepi seberang dalam **6,5–9 dtk**; motor 4,6–5,6 dtk.
+- Rona sore/malam dan cuaca berlaku sama untuk warga dan lanskap.
+- **Tetap seperti sebelumnya:** jadwal kemunculan (tiap 6–11 dtk), maksimal 3 warga sekaligus, tidak muncul saat malam atau hujan deras, dan bukan pembeli.
+
+**Tidak berubah:** logika antrean pelanggan, Kantong Plastik, Combo Kilat, Panen Super, cuaca/waktu, pekerja Joko, dan Tier Kios 1–3. Semua gerak berupa animasi CSS `transform` (0 setState per frame, 0 `<Html>`, 0 blur latar). Etalase tetap muat satu layar di 800×360 dan 844×390.
+- Tes baru `e2e_v127` (62 cek, 844×390 & 800×360) menguji arah hadap tiap jenis warga, siklus lengan/badan/kepala/aksesori, irama langkah, kedalaman di balik pagar, skala, tempo, payung, dan muat satu layar. Regresi penuh: 20 suite, 1.688 cek lulus.

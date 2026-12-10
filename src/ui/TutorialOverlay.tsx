@@ -1,8 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowBigDown, ChevronRight, ChevronsRight, Gift, Moon, Sprout } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
-import { CROP_ORDER, TUTORIAL_EXP, TUTORIAL_REWARD, isKioskHours } from '../data/catalog';
-import { PRACTICE_STEPS, TOUR_STEPS, bigModalOpen, tutorialFreeFarm, useGameStore, type GameStore } from '../store/useGameStore';
+import { ArrowBigDown, ChevronRight, ChevronsRight, FastForward, Gift, Moon, Sprout } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CROP_ORDER, TUTORIAL_EXP, TUTORIAL_REWARD, TUT_SEED_GOAL, isKioskHours, produceShortName } from '../data/catalog';
+import { nextNeeded, packedComplete } from '../systems/KioskCounter';
+import { harvestCount, plantCount, plotStats, seedGoal, waterCount, type TutSeed } from '../systems/TutorialGoals';
+import { CropIcon } from './CropIcon';
+import { PRACTICE_GROUPS, TOUR_STEPS, bigModalOpen, practiceIndex, tutorialFreeFarm, useGameStore, type GameStore } from '../store/useGameStore';
 import type { TutorialStep } from '../types/game';
 import { BASIC_WORKERS, WORKERS, WORKER_ORDER } from '../data/workers';
 import { PakTaniAvatar } from './CropIcon';
@@ -15,19 +18,21 @@ const isCoarse = () => typeof window !== 'undefined' && window.matchMedia('(poin
  *  • Tahap 1 — Kenalan Tombol (TOUR_*): tombol skip = "Langsung Praktik" → lompat ke langkah praktik pertama
  *  • Tahap 2 — Praktik (MOVE … SLEEP_NEXT_DAY): tombol kecil netral "Lewati Semua" → tutorial selesai
  */
-const stageOf = (step: TutorialStep): { stage: 1 | 2; steps: TutorialStep[]; label: string } =>
-  TOUR_STEPS.includes(step) ? { stage: 1, steps: TOUR_STEPS, label: 'Tahap 1 · Kenalan Tombol' } : { stage: 2, steps: PRACTICE_STEPS, label: 'Tahap 2 · Praktik' };
+// v1.26 — Tahap 2 dihitung per LANGKAH PEMAIN (11 grup): mis. "Beli benih & pulang" = 1 langkah, "Istirahat" = pilih buka/tutup + Tidur
+const stageOf = (step: TutorialStep): { stage: 1 | 2; total: number; index: number; label: string } =>
+  TOUR_STEPS.includes(step)
+    ? { stage: 1, total: TOUR_STEPS.length, index: Math.max(1, TOUR_STEPS.indexOf(step) + 1), label: 'Tahap 1 · Kenalan Tombol' }
+    : { stage: 2, total: PRACTICE_GROUPS.length, index: Math.max(1, practiceIndex(step)), label: 'Tahap 2 · Praktik' };
 const stageLabel = (step: TutorialStep): string => {
   const st = stageOf(step);
-  return `${st.label} · ${Math.max(1, st.steps.indexOf(step) + 1)}/${st.steps.length}`;
+  return `${st.label} · ${st.index}/${st.total}`;
 };
 const StageDots = ({ step }: { step: TutorialStep }) => {
-  const { steps } = stageOf(step);
-  const idx = steps.indexOf(step);
+  const { total, index } = stageOf(step);
   return (
     <div className="tutorial-dots" aria-hidden="true">
-      {steps.map((st, i) => (
-        <span key={st} className={i < idx ? 'dot dot--done' : i === idx ? 'dot dot--now' : 'dot'} />
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} className={i + 1 < index ? 'dot dot--done' : i + 1 === index ? 'dot dot--now' : 'dot'} />
       ))}
     </div>
   );
@@ -66,6 +71,45 @@ const resolveWorkerPointer = (s: GameStore): string | null => {
   return affordable ? `hire-btn-${affordable}|Rekrut di sini!` : 'hireworker-close|Koin kurang — tutup dulu';
 };
 
+/** v1.18 — Mode Etalase Kios saat tutorial: buka kios → ketuk komoditas pesanan → Serahkan */
+const counterPointer = (s: GameStore): string | null => {
+  const t = s.tutorial;
+  if (t.step === 'CHECK_QUESTS' || t.step === 'KIOSK_CHOICE') return null; // penjualan pertama baru saja selesai — etalase menutup sendiri
+  if (t.step !== 'HARVEST_AND_SELL') return 'counter-close|Kembali ke Kebun';
+  if (!CROP_ORDER.some((c) => s.progress.harvest[c] > 0)) return 'counter-close|Panen dulu, ya!';
+  if (!isKioskHours(s.clockMinutes)) return 'counter-close|Kios tutup malam';
+  if (!s.progress.kioskOpen) return 'counter-kiosk-toggle|Buka kios dulu!';
+  const n = s.npcs.find((x) => x.id === s.counter.activeId && x.phase === 'WAITING');
+  if (!n) return 'counter-tickets|Tunggu pelanggan datang…';
+  // v1.23: Panduan Kios 3 langkah (KioskCoach) yang menyorot Kantong Plastik → keranjang → BUNGKUS
+  if (!s.progress.flags.hasSeenKioskCounterTutorial) return null;
+  // v1.19–1.21: Kantong Plastik → keranjang yang dipesan → BUNGKUS
+  if (!s.counter.bag) return 'counter-bag-btn|Ambil Kantong Plastik!';
+  if (packedComplete(s.counter.packed, n.order)) return 'counter-serve|Bungkus!';
+  const id = nextNeeded(s.progress, s.counter.packed, n.order);
+  return id ? `counter-item-${id}|Ketuk ${produceShortName(id)}!` : null;
+};
+
+/** v1.25 — surat terbuka di langkah Tugas Harian: tombol "Terima / Lihat Papan Tugas" di surat harian, selain itu tutup surat */
+const mailQuestPointer = (s: GameStore): string => {
+  const cur = s.progress.mail.find((m) => m.id === s.mailOpenId) ?? s.progress.mail[0] ?? null;
+  const q = s.progress.quests;
+  const today = !!cur && cur.kind === 'daily' && !!q && q.day === cur.day;
+  if (today && q) return q.accepted ? 'mail-quests|Lihat Tugas Harian!' : 'mail-accept|Terima tugas!';
+  return 'mail-close|Tutup, lalu buka Tugas';
+};
+
+/** v1.23 — Toko Benih saat tutorial: +5 lalu +1 Wortel sampai 6, kemudian Tomat; lengkap → tutup toko & pulang */
+const seedShopPointer = (s: GameStore): string => {
+  for (const c of ['wortel', 'tomat'] as TutSeed[]) {
+    const miss = TUT_SEED_GOAL - s.progress.seeds[c];
+    if (miss <= 0) continue;
+    const name = produceShortName(c);
+    return miss >= 5 ? `buy-seed-${c}-5|Beli 5 ${name}!` : `buy-seed-${c}-1|+1 ${name} lagi!`;
+  }
+  return 'seedshop-close|Lengkap! Tutup toko';
+};
+
 const resolvePointer = (s: GameStore): string | null => {
   const t = s.tutorial;
   if (s.screen !== 'PLAYING' || s.traveling || s.sleeping) return null;
@@ -76,13 +120,14 @@ const resolvePointer = (s: GameStore): string | null => {
   if (s.recap) return 'recap-continue|Pencet untuk lanjut!';
   if (t.step === 'FINISH_GUIDE') return s.levelUps.length > 0 ? null : 'tutorial-claim|Ambil hadiahmu!';
   if (s.levelUps.length > 0 || s.modals.pause || s.modals.settings || s.modals.visit || s.modals.howToPlay) return null;
+  if (s.modals.kioskCounter) return counterPointer(s);
   // Tur tombol HUD: sorot semua tombol yang dijelaskan (label di tombol pertama)
   const tour = TOUR_TARGETS[t.step];
   if (tour && !bigModalOpen(s)) return tour;
-  if (s.modals.mail) return t.step === 'OPEN_MAIL_QUEST' ? (s.progress.quests?.accepted ? 'mail-quests|Lihat tugasmu!' : 'mail-accept|Terima tugas!') : 'mail-close|Tutup dulu';
+  if (s.modals.mail) return t.step === 'CHECK_QUESTS' ? mailQuestPointer(s) : t.step === 'OPEN_RESEARCH' ? 'mail-close|Tutup, lalu ketuk Riset' : 'mail-close|Tutup dulu';
   if (s.modals.quests) return 'quests-close|Tutup & lanjut!';
-  if (s.modals.research) return 'research-close|Tutup & lanjut!';
-  if (s.modals.seedShop) return t.step === 'BUY_SEED_IN_TOWN' ? 'buy-seed|Beli ini!' : 'seedshop-close|Tutup tokonya';
+  if (s.modals.research) return t.step === 'GO_TO_MOTORBIKE' ? 'research-close|Tutup, lalu ke motor' : 'research-close|Tutup & lanjut!';
+  if (s.modals.seedShop) return t.step === 'BUY_SEED_IN_TOWN' ? seedShopPointer(s) : t.step === 'RETURN_HOME_MOTORBIKE' ? 'seedshop-close|Lengkap! Tutup toko' : 'seedshop-close|Tutup tokonya';
   if (s.modals.upgradeShop) return 'upgradeshop-close|Tutup dulu';
   if (s.plantGesture) return 'swipe-pad|Geser bolak-balik!';
   if (s.modals.seedPicker) return s.seedTargetCell !== null ? 'plant-seed|Pilih benih ini!' : null;
@@ -98,10 +143,6 @@ const resolvePointer = (s: GameStore): string | null => {
   switch (t.step) {
     case 'MOVE':
       return s.settings.controlMode === 'tap' ? null : 'joystick|Geser ini!';
-    case 'OPEN_MAIL_QUEST':
-      return 'mail-btn|Buka surat!';
-    case 'MARKET_RESEARCH':
-      return 'research|Pencet ini!';
     case 'GO_TO_MOTORBIKE':
       return it?.kind === 'ride_motor' ? 'action|Pencet ini!' : null;
     case 'BUY_SEED_IN_TOWN':
@@ -114,13 +155,21 @@ const resolvePointer = (s: GameStore): string | null => {
       // ember penuh → tombol sumur nonaktif: panah pindah ke tombol Siram (dekat tanaman kering)
       if (it?.kind === 'fetch_water') return it.enabled ? 'action|Pencet ini!' : null;
       return it?.kind === 'water' && it.enabled ? 'action|Tahan tombol ini!' : null;
+    case 'HARVEST_CROPS':
+      return it?.kind === 'harvest' && it.enabled ? 'action|Panen!' : null;
     case 'HARVEST_AND_SELL':
       if (it?.kind === 'harvest') return 'action|Pencet ini!';
       if (!isKioskHours(s.clockMinutes) && CROP_ORDER.some((c) => s.progress.harvest[c] > 0)) {
         return it?.kind === 'sleep' ? 'action|Pencet ini!' : null;
       }
-      if (it?.kind === 'kiosk_toggle' && it.enabled && !s.progress.kioskOpen) return 'action|Pencet ini!';
-      return it?.kind === 'serve' && it.enabled ? 'action|Pencet ini!' : null;
+      // v1.18: di kios → "Jaga Kios" membuka Mode Etalase (buka kios, bungkus pesanan & Serahkan di sana)
+      return it?.kind === 'kiosk_counter' && CROP_ORDER.some((c) => s.progress.harvest[c] > 0) ? 'action|Pencet ini!' : null;
+    case 'READ_MAIL':
+      return 'mail-btn|Buka Surat!';
+    case 'OPEN_RESEARCH':
+      return 'research|Ketuk Riset!';
+    case 'CHECK_QUESTS':
+      return 'quest-btn|Cek Tugas!';
     case 'KIOSK_CHOICE':
       // sorot lencana BUKA/TUTUP di pill jam (kartu pilihan berada di kanan, tidak menutupi target)
       return s.location === 'farm' ? 'hud-kiosk-toggle|Buka / Tutup di sini' : null;
@@ -162,7 +211,7 @@ const TutorialPointer = () => {
     const loop = () => {
       if (!el || !el.isConnected) el = document.querySelector<HTMLElement>(`[data-tutorial-target="${id}"]`);
       const r = el?.getBoundingClientRect();
-      const inModal = !!el?.closest('.modal-card__body');
+      const inModal = !!el?.closest('.modal-card__body, .kc-crates'); // v1.20: keranjang di atas meja → label di bawah (pelanggan & balon tetap terlihat)
       if (!r || r.width === 0 || r.height === 0) {
         if (shown) {
           w.style.visibility = 'hidden';
@@ -414,11 +463,85 @@ const ChoiceCard = ({ k, stepLabel, title, text, buttons, onSkip }: { k: string;
 };
 
 // ----------------------------------------------------------------------------
+// v1.23 — progres target praktik di balon Pak Tani (Benih X/6 · Tertanam/Disiram/Dipanen X/12)
+// ----------------------------------------------------------------------------
+const GoalChip = ({ id, icon, label, have, need }: { id: string; icon: ReactNode; label: string; have: number; need: number }) => (
+  <span className={`tut-goal${have >= need ? ' is-done' : ''}`} data-tut-goal={id}>
+    {icon}
+    <span className="tut-goal__text">
+      {label}: <b>{have}/{need}</b>
+    </span>
+    {have >= need && <span aria-hidden="true">✓</span>}
+  </span>
+);
+
+export const TutGoals = ({ step, compact = false }: { step: TutorialStep; compact?: boolean }) => {
+  const seeds = useGameStore((s) => s.progress.seeds);
+  const farm = useGameStore((s) => s.farm);
+  const tutorial = useGameStore((s) => s.tutorial);
+  const water = useGameStore((s) => s.progress.water);
+  const waterMax = useGameStore((s) => s.progress.waterMax);
+  const rush = useGameStore((s) => s.tutorialRushGrowth);
+  // matang/kering bergantung waktu → segarkan tiap 1 dtk HANYA di langkah siram & panen (bukan per frame)
+  const timed = step === 'INTERACTIVE_WATER' || step === 'HARVEST_CROPS';
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!timed) return undefined;
+    const iv = window.setInterval(() => setTick((t) => t + 1), 1000);
+    return () => window.clearInterval(iv);
+  }, [timed]);
+  const icon = (c: TutSeed) => <CropIcon crop={c} size={compact ? 13 : 15} />;
+  if (step === 'BUY_SEED_IN_TOWN' || step === 'RETURN_HOME_MOTORBIKE') {
+    const g = seedGoal({ seeds });
+    return (
+      <div className="tut-goals" data-tut-goals={step}>
+        <GoalChip id="seed-wortel" icon={icon('wortel')} label="Benih Wortel" have={g.wortel} need={TUT_SEED_GOAL} />
+        <GoalChip id="seed-tomat" icon={icon('tomat')} label="Benih Tomat" have={g.tomat} need={TUT_SEED_GOAL} />
+      </div>
+    );
+  }
+  if (step !== 'INTERACTIVE_PLANT' && step !== 'INTERACTIVE_WATER' && step !== 'HARVEST_CROPS') return null;
+  const st = plotStats(farm, Date.now());
+  const plot = <span aria-hidden="true">🌱</span>;
+  if (step === 'INTERACTIVE_PLANT') {
+    return (
+      <div className="tut-goals" data-tut-goals={step}>
+        <GoalChip id="planted" icon={plot} label="Tertanam" have={plantCount(st, tutorial)} need={st.goal} />
+        <span className="tut-goal tut-goal--info" data-tut-goal="seeds-left">
+          {icon('wortel')} {seeds.wortel} · {icon('tomat')} {seeds.tomat}
+        </span>
+      </div>
+    );
+  }
+  if (step === 'INTERACTIVE_WATER') {
+    return (
+      <div className="tut-goals" data-tut-goals={step}>
+        <GoalChip id="watered" icon={<span aria-hidden="true">💧</span>} label="Disiram" have={waterCount(st, tutorial)} need={st.goal} />
+        <span className={`tut-goal tut-goal--info${water <= 0 ? ' is-empty' : ''}`} data-tut-goal="bucket">
+          🪣 Ember {water}/{waterMax}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="tut-goals" data-tut-goals={step}>
+      <GoalChip id="harvested" icon={<span aria-hidden="true">🧺</span>} label="Dipanen" have={harvestCount(st, tutorial)} need={st.goal} />
+      {st.growing > 0 && (
+        <button type="button" className="tut-goal tut-goal--rush" onClick={rush} data-tut-rush="1" title="Semua tanaman langsung matang">
+          <FastForward size={12} strokeWidth={3} /> Percepat
+        </button>
+      )}
+    </div>
+  );
+};
+
+// ----------------------------------------------------------------------------
 // Balon Pak Tani + kartu hadiah akhir
 // ----------------------------------------------------------------------------
 export const TutorialOverlay = () => {
   const tutorial = useGameStore((s) => s.tutorial);
   const water = useGameStore((s) => s.progress.water);
+  const waterMax = useGameStore((s) => s.progress.waterMax);
   const harvested = useGameStore((s) => CROP_ORDER.reduce((a, c) => a + s.progress.harvest[c], 0));
   const kioskOpen = useGameStore((s) => s.progress.kioskOpen);
   const kioskHours = useGameStore((s) => isKioskHours(s.clockMinutes));
@@ -613,39 +736,82 @@ export const TutorialOverlay = () => {
               ? 'Sekarang praktik! Geser joystick di kiri bawah untuk menggerakkan karaktermu ke sekitar kebun.'
               : 'Sekarang praktik! Gerakkan karaktermu pakai WASD, joystick, atau klik tanah.';
         break;
-      case 'OPEN_MAIL_QUEST':
-        text = 'Ada surat dari Pak Tani! Ketuk tombol Surat di kiri, baca suratnya (3 tugas langsung diterima), lalu tekan “Lihat Papan Tugas”.';
-        break;
-      case 'MARKET_RESEARCH':
-        text = 'Cek Riset Pasar dulu untuk tahu sayur & buah apa yang lagi banyak dicari hari ini!';
-        break;
       case 'GO_TO_MOTORBIKE':
-        text = 'Yuk ke Distrik Pasar Kota naik motor untuk beli benih! Ikuti panah oranye di kakimu ke motor di luar gerbang, lalu pilih Pasar Kota.';
+        text = (
+          <>
+            Yuk naik motor ke <b>Distrik Pasar Kota</b> untuk membeli benih! Ikuti panah oranye ke motor di luar gerbang, lalu pilih Pasar Kota.
+          </>
+        );
         break;
       case 'BUY_SEED_IN_TOWN':
         text =
-          location === 'town'
-            ? 'Ini Distrik Pasar Kota! Jalan ke Toko Benih Buah & Sayur dan beli benih yang kamu butuhkan.'
-            : 'Naik motor lagi ke Pasar Kota untuk membeli benih, ya.';
+          location === 'town' ? (
+            <>
+              Ini Distrik Pasar Kota! Masuk ke <b>Toko Benih Buah & Sayur</b>, lalu beli <b>6 benih Wortel</b> + <b>6 benih Tomat</b>.
+            </>
+          ) : (
+            'Naik motor lagi ke Distrik Pasar Kota untuk membeli 6 benih Wortel + 6 benih Tomat, ya.'
+          );
         break;
       case 'RETURN_HOME_MOTORBIKE':
-        text = 'Benih sudah di tangan! Kembali ke motor di parkiran, tekan Naik Motor, lalu pilih Kebun.';
+        text = 'Benih lengkap! Kembali ke motor di parkiran, tekan Naik Motor, lalu pilih Kebun.';
         break;
       case 'INTERACTIVE_PLANT':
-        text = 'Dekati petak tanah kosong, tekan Tanam, pilih benih, lalu geser bolak-balik sampai bar penuh.';
+        text = (
+          <>
+            Tanam di <b>12 petak</b>! Dekati petak kosong, tekan <b>Tanam</b>, pilih benih Wortel/Tomat, lalu geser bolak-balik sampai bar penuh.
+          </>
+        );
         break;
       case 'INTERACTIVE_WATER':
-        text = water <= 0 ? 'Ambil air dulu di Sumur sebelah rumah.' : 'Tahan tombol Siram sampai penuh! Air membuat tanaman tumbuh jauh lebih cepat.';
+        text =
+          water <= 0 ? (
+            <>
+              Ambil air di <b>Sumur</b> sebelah rumah (1 ember = {waterMax} siraman), lalu siram ke-12 petak.
+            </>
+          ) : (
+            <>
+              Tahan tombol <b>Siram</b> di tiap petak sampai ke-12 tanaman basah! Ember habis? Isi lagi di Sumur.
+            </>
+          );
+        break;
+      case 'HARVEST_CROPS':
+        text = (
+          <>
+            Tanaman yang disiram tumbuh kilat! Tekan <b>Panen</b> di tiap petak yang matang sampai semua masuk keranjang (tunggu sebentar atau tekan <b>Percepat</b>).
+          </>
+        );
         break;
       case 'HARVEST_AND_SELL':
         text =
           harvested === 0
-            ? 'Lihat, tanamanmu tumbuh cepat karena disiram! Begitu matang, tekan Panen — sekali panen bisa dapat beberapa hasil sekaligus!'
+            ? 'Panen dulu tanamanmu yang sudah matang — sekali panen bisa dapat beberapa hasil sekaligus!'
             : !kioskHours
               ? 'Sudah malam, kios tutup sampai pukul 06:00. Tidur dulu: berjalanlah masuk ke dalam rumah menuju kasur, lalu tekan Tidur! Besok pagi buka kios & layani pelanggan pertamamu.'
               : !kioskOpen
-                ? 'Keren! Bawa hasil panen ke Kios di luar gerbang, lalu tekan Buka Kios.'
-                : 'Kios sudah BUKA! Tunggu pelanggan pertama datang, lalu tekan Layani Pelanggan.';
+                ? 'Panen lengkap! Bawa ke Kios di luar gerbang, tekan Jaga Kios, lalu BUKA kios di etalase.'
+                : 'Kios sudah BUKA! Tekan Jaga Kios & layani pelanggan pertamamu — pesanannya bisa Wortel, Tomat, atau keduanya!';
+        break;
+      case 'READ_MAIL':
+        text = (
+          <>
+            Ada surat masuk dari Pak Tani! Ketuk tombol <b>Surat</b> untuk membacanya.
+          </>
+        );
+        break;
+      case 'OPEN_RESEARCH':
+        text = (
+          <>
+            Ketuk tombol <b>Riset</b> untuk melihat riset perkembangan kebunmu!
+          </>
+        );
+        break;
+      case 'CHECK_QUESTS':
+        text = (
+          <>
+            Cek <b>Tugas Harian</b> untuk mendapatkan hadiah koin & EXP tambahan! Ketuk tombol <b>Tugas</b> di kiri.
+          </>
+        );
         break;
       case 'SLEEP_NEXT_DAY':
       default:
@@ -725,6 +891,7 @@ export const TutorialOverlay = () => {
               <SkipAllButton onClick={skip} />
             </div>
             <p className="tutorial-bubble__text">{text}</p>
+            <TutGoals step={tutorial.step} />
             <StageDots step={tutorial.step} />
           </div>
         </motion.aside>

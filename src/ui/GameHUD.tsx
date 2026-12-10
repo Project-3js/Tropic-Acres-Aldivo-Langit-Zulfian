@@ -63,6 +63,7 @@ import {
 import type { FertilizerKind } from '../types/game';
 import { cropProgress, secondsLeft } from '../systems/CropMath';
 import { objectMapOf } from '../systems/FarmIndex';
+import { RestockBanner } from './RestockBanner';
 import { bigModalOpen, kioskIsOpen, tutorialHidden, useGameStore } from '../store/useGameStore';
 import { registerHoldRing, startWaterHold, stopWaterHold } from '../systems/Gestures';
 import { cameraRuntime, emitParticles, envRuntime, focusOnPlayer, holdRuntime, inputRuntime, playActionAnim } from '../systems/runtime';
@@ -97,6 +98,7 @@ const ACTION_ICONS: Record<InteractionKind, ReactNode> = {
   talk_paktani: <MessageCircle size={32} strokeWidth={2.6} />,
   pet: <PawPrint size={34} strokeWidth={2.6} />,
   eggs: <Egg size={34} strokeWidth={2.6} />,
+  kiosk_counter: <Store size={32} strokeWidth={2.6} />,
 };
 
 /** Sub-teks instruksi mikro di bawah label tombol Aksi */
@@ -120,6 +122,7 @@ const ACTION_HINT: Record<InteractionKind, string> = {
   talk_paktani: 'Bicara',
   pet: 'Ketuk · +10% jalan',
   eggs: 'Ke keranjang',
+  kiosk_counter: 'Etalase',
 };
 
 const actionText = (it: { kind: InteractionKind; label: string; enabled: boolean }): { title: string; hint: string } => {
@@ -136,6 +139,11 @@ const actionText = (it: { kind: InteractionKind; label: string; enabled: boolean
       return it.label.startsWith('Tutup') ? { title: 'Kios', hint: 'Tutup' } : { title: 'Kios', hint: 'Buka / Layani' };
     case 'serve':
       return { title: 'Kios', hint: it.enabled ? 'Layani' : 'Stok kurang' };
+    case 'kiosk_counter': {
+      // v1.18: "Jaga Kios · 2 pelanggan menunggu"
+      const [title, hint] = it.label.split(' · ');
+      return { title, hint: hint ?? 'Etalase' };
+    }
     case 'harvest':
       return it.enabled ? { title: it.label, hint: 'Ketuk' } : { title: 'Keranjang', hint: 'Penuh · jual dulu' };
     case 'eggs':
@@ -146,7 +154,7 @@ const actionText = (it: { kind: InteractionKind; label: string; enabled: boolean
   }
 };
 
-const ACTION_STEPS: TutorialStep[] = ['GO_TO_MOTORBIKE', 'BUY_SEED_IN_TOWN', 'RETURN_HOME_MOTORBIKE', 'INTERACTIVE_PLANT', 'INTERACTIVE_WATER', 'HARVEST_AND_SELL', 'SLEEP_NEXT_DAY'];
+const ACTION_STEPS: TutorialStep[] = ['GO_TO_MOTORBIKE', 'BUY_SEED_IN_TOWN', 'RETURN_HOME_MOTORBIKE', 'INTERACTIVE_PLANT', 'INTERACTIVE_WATER', 'HARVEST_CROPS', 'HARVEST_AND_SELL', 'SLEEP_NEXT_DAY'];
 
 // ----------------------------------------------------------------------------
 // Bar atas
@@ -579,13 +587,12 @@ export const FloatingTextLayer = () => {
 
 const ResearchButton = () => {
   const openResearch = useGameStore((s) => s.openResearch);
-  const pulse = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'MARKET_RESEARCH');
   const fresh = useGameStore((s) => s.researchSeenDay !== s.progress.dayCount);
   return (
     <motion.button
       type="button"
       whileTap={{ scale: 0.88 }}
-      className={`labeled-btn research-btn ${pulse ? 'tutorial-pulse' : ''}`}
+      className="labeled-btn research-btn"
       data-tutorial-target="research"
       onClick={() => {
         SoundEngine.unlock();
@@ -910,7 +917,9 @@ const ActionCluster = () => {
         >
           {interaction ? ACTION_ICONS[interaction.kind] : <Footprints size={28} strokeWidth={2.2} />}
           <span className="action-btn__label">{interaction ? actionText(interaction).title : 'Dekati Objek'}</span>
-          <span className="action-btn__hint">{interaction ? actionText(interaction).hint : 'untuk beraksi'}</span>
+          <span className={`action-btn__hint${interaction?.kind === 'kiosk_counter' ? ' action-btn__hint--wrap' : ''}`}>
+            {interaction ? actionText(interaction).hint : 'untuk beraksi'}
+          </span>
         </motion.span>
       </motion.button>
     </div>
@@ -1455,6 +1464,7 @@ export const ToastLayer = () => {
   return (
     <div className="toast-layer" aria-live="polite">
       <ReminderBannerView />
+      <RestockBanner />
       <AnimatePresence initial={false}>
         {toasts.map((t) => (
           <motion.div

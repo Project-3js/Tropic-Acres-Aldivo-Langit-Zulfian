@@ -1,10 +1,11 @@
 import { Check, Flame, Hammer, Home, Lock, Star, Store, UserRound } from 'lucide-react';
 import { useEffect } from 'react';
-import { BUILDING_INFO, CROPS, CROP_ORDER, UPGRADES, UPGRADE_COST, UPGRADE_ORDER, basketCapacity, upgradeValue, yieldLabel } from '../data/catalog';
+import { BUILDING_INFO, CROPS, CROP_ORDER, TUT_SEED_GOAL, UPGRADES, UPGRADE_COST, UPGRADE_ORDER, basketCapacity, upgradeValue, yieldLabel } from '../data/catalog';
 import { useGameStore } from '../store/useGameStore';
 import type { BuildingKind, BuildingTier, CropId, UpgradeStat } from '../types/game';
 import { CoinIcon, CropIcon } from './CropIcon';
 import { ModalShell } from './ModalShell';
+import { TutGoals } from './TutorialOverlay';
 
 const SeedShopCard = ({ crop }: { crop: CropId }) => {
   const def = CROPS[crop];
@@ -13,7 +14,8 @@ const SeedShopCard = ({ crop }: { crop: CropId }) => {
   const owned = useGameStore((s) => s.progress.seeds[crop]);
   const trend = useGameStore((s) => s.progress.marketTrend);
   const buy = useGameStore((s) => s.buySeed);
-  const pulse = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'BUY_SEED_IN_TOWN' && def.unlockLevel === 1);
+  // v1.23: tutorial beli 6 Wortel + 6 Tomat → kartu yang masih kurang berdenyut
+  const pulse = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'BUY_SEED_IN_TOWN' && (crop === 'wortel' || crop === 'tomat') && s.progress.seeds[crop] < TUT_SEED_GOAL);
   const locked = def.unlockLevel > level;
   return (
     <div className={`shop-card ${locked ? 'shop-card--locked' : ''} ${pulse ? 'tutorial-pulse' : ''}`}>
@@ -49,11 +51,11 @@ const SeedShopCard = ({ crop }: { crop: CropId }) => {
             className="mini-btn ml-auto"
             disabled={coins < def.seedPrice}
             onClick={() => buy(crop, 1)}
-            data-tutorial-target={def.unlockLevel === 1 ? 'buy-seed' : undefined}
+            data-tutorial-target={`buy-seed-${crop}-1`}
           >
             +1 · <CoinIcon size={13} /> {def.seedPrice}
           </button>
-          <button type="button" className="mini-btn mini-btn--go" disabled={coins < def.seedPrice * 5} onClick={() => buy(crop, 5)}>
+          <button type="button" className="mini-btn mini-btn--go" disabled={coins < def.seedPrice * 5} onClick={() => buy(crop, 5)} data-tutorial-target={`buy-seed-${crop}-5`}>
             +5 · {def.seedPrice * 5}
           </button>
         </div>
@@ -66,11 +68,18 @@ export const SeedShopModal = () => {
   const open = useGameStore((s) => s.modals.seedShop);
   const close = useGameStore((s) => s.closeModal);
   const coins = useGameStore((s) => s.progress.coins);
+  const tutBuy = useGameStore((s) => s.tutorial.active && s.tutorial.step === 'BUY_SEED_IN_TOWN');
   return (
     <ModalShell open={open} onClose={() => close('seedShop')} title="Toko Benih Buah & Sayur" width="max-w-3xl" z={80} closeTarget="seedshop-close" cardClass="seedshop-modal">
       <p className="shop-intro mb-2 text-sm font-extrabold text-[#8a5a33]">
         Bu Ningsih: “Benih segar, tumbuh subur! Yang berlencana 🔥 lagi dicari pasar.” · Koinmu: {coins.toLocaleString('id-ID')}
       </p>
+      {tutBuy && (
+        <div className="shop-tutgoal" data-shop-tutgoal="1">
+          <span>Belanja tutorial:</span>
+          <TutGoals step="BUY_SEED_IN_TOWN" compact />
+        </div>
+      )}
       <div className="seed-grid grid grid-cols-1 gap-2 sm:grid-cols-3">
         {CROP_ORDER.map((c) => (
           <SeedShopCard key={c} crop={c} />

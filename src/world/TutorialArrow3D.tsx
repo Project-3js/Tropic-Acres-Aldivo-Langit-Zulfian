@@ -38,6 +38,22 @@ export const computeTutorialTarget = (st: GameStore): TutorialTarget | null => {
   const now = Date.now();
   const inTown = st.location === 'town';
   const soils = inTown ? [] : st.farm.gridObjects.filter((o) => o.type === 'soil');
+  // v1.23: 12 petak → panah menunjuk petak yang cocok TERDEKAT dengan pemain (bukan petak pertama di daftar)
+  const px = playerRuntime.pos.x;
+  const pz = playerRuntime.pos.z;
+  const nearest = (ok: (o: (typeof soils)[number]) => boolean) => {
+    let best: (typeof soils)[number] | null = null;
+    let bd = Infinity;
+    for (const o of soils) {
+      if (!ok(o)) continue;
+      const d = (o.x + 0.5 - px) ** 2 + (o.z + 0.5 - pz) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    }
+    return best;
+  };
   switch (t.step) {
     case 'GO_TO_MOTORBIKE':
       return inTown ? null : { x: FARM_MOTOR.x, y: 1.6, z: FARM_MOTOR.z };
@@ -48,25 +64,30 @@ export const computeTutorialTarget = (st: GameStore): TutorialTarget | null => {
     case 'INTERACTIVE_PLANT': {
       if (inTown) return { x: TOWN_MOTOR.x, y: 1.6, z: TOWN_MOTOR.z };
       if (st.plantGesture) return null;
-      const empty = soils.find((o) => !o.crop);
+      const empty = nearest((o) => !o.crop);
       return empty ? { x: empty.x + 0.5, y: 0.7, z: empty.z + 0.5 } : null;
     }
     case 'INTERACTIVE_WATER': {
       if (inTown) return { x: TOWN_MOTOR.x, y: 1.6, z: TOWN_MOTOR.z };
       if (st.progress.water <= 0) return { x: 21.7, y: 2.3, z: 22.7 };
-      const c = soils.find((o) => o.crop && !o.crop.isWatered && cropProgress(o.crop, now) < 1);
+      const c = nearest((o) => !!o.crop && !o.crop.isWatered && cropProgress(o.crop, now) < 1);
       return c ? { x: c.x + 0.5, y: 1.0, z: c.z + 0.5 } : null;
+    }
+    case 'HARVEST_CROPS': {
+      if (inTown) return { x: TOWN_MOTOR.x, y: 1.6, z: TOWN_MOTOR.z };
+      const ripe = nearest((o) => !!o.crop && cropProgress(o.crop, now) >= 1) ?? nearest((o) => !!o.crop);
+      return ripe ? { x: ripe.x + 0.5, y: 1.0, z: ripe.z + 0.5 } : null;
     }
     case 'HARVEST_AND_SELL': {
       if (inTown) return { x: TOWN_MOTOR.x, y: 1.6, z: TOWN_MOTOR.z };
-      const ripe = soils.find((o) => o.crop && cropProgress(o.crop, now) >= 1);
+      const ripe = nearest((o) => !!o.crop && cropProgress(o.crop, now) >= 1);
       if (ripe) return { x: ripe.x + 0.5, y: 1.0, z: ripe.z + 0.5 };
       const hasStock = CROP_ORDER.some((c) => st.progress.harvest[c] > 0);
       if (hasStock && !isKioskHours(st.clockMinutes)) {
         return playerRuntime.insideHouse ? { x: BED_WORLD.x, y: 1.0, z: BED_WORLD.z } : { x: HOUSE_DOOR_WORLD.x, y: 1.9, z: HOUSE_DOOR_WORLD.z - 0.2 };
       }
       if (hasStock) return { x: 21.5, y: 1.0, z: 35.0 };
-      const growing = soils.find((o) => o.crop);
+      const growing = nearest((o) => !!o.crop);
       return growing ? { x: growing.x + 0.5, y: 1.0, z: growing.z + 0.5 } : null;
     }
     case 'SLEEP_NEXT_DAY':

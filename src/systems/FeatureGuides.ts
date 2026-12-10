@@ -188,6 +188,8 @@ const snapOf = (s: S): Record<string, number> => ({
 const WORKSHOP = TOWN_SHOPS.find((t) => t.kind === 'upgrade') ?? TOWN_SHOPS[1];
 const WORKSHOP_WORLD: GuideWorld = { x: (WORKSHOP.minX + WORKSHOP.maxX + 1) / 2, y: 1.3, z: TOWN_SHOP_FRONT_Z + 2.2 };
 const PAKTANI_WORLD: GuideWorld = { x: DISTRICT_PAKTANI.x, y: 2.75, z: DISTRICT_PAKTANI.z };
+/** v1.18 — Kios di kebun (Mode Etalase Kios) */
+const KIOSK_WORLD: GuideWorld = { x: 23.5, y: 2.7, z: 34.4 };
 const COOP_WORLD: GuideWorld = { x: (COOP_RECT.minX + COOP_RECT.maxX + 1) / 2, y: 2.3, z: COOP_RECT.maxZ + 0.6 };
 const MOTOR_OF: Record<GameLocation, { x: number; z: number }> = { farm: FARM_MOTOR, town: TOWN_MOTOR, district: DISTRICT_MOTOR };
 const DEST_NAME: Record<Dest, string> = { town: 'Distrik Pasar Kota', district: 'Distrik Pertanian Pak Tani' };
@@ -697,6 +699,69 @@ const DEFS: Record<GuideId, GuideDef> = {
       },
     ],
   },
+  // v1.18 — Mode Etalase Kios: dipicu saat etalase pertama kali dibuka (setelah tutorial utama)
+  highlight_kiosk_counter: {
+    // v1.23: menunggu Panduan Kios 3 langkah (di dalam etalase) selesai / dilewati — tidak menumpuk
+    trigger: (s) => atFarm(s) && s.modals.kioskCounter && s.progress.flags.hasSeenKioskCounterTutorial,
+    canStart: (s) => atFarm(s),
+    steps: [
+      {
+        // "Lihat Petunjuk" dari Panduan Fitur saat etalase belum terbuka → arahkan ke Kios
+        view: (s) =>
+          s.location !== 'farm'
+            ? null
+            : {
+                title: 'Mode Etalase Kios',
+                emoji: '🧺',
+                text: 'Dekati Kios di luar gerbang, lalu tekan Jaga Kios untuk membuka Mode Etalase.',
+                targets: actionIf(s, 'kiosk_counter'),
+                world: actionIf(s, 'kiosk_counter').length > 0 ? null : KIOSK_WORLD,
+                label: 'Jaga Kios',
+                primary: null,
+              },
+        done: (s) => s.modals.kioskCounter,
+      },
+      {
+        modal: 'kioskCounter',
+        view: () => ({
+          title: 'Tiket Pesanan',
+          emoji: '🎫',
+          text: 'Tiket menggantung di kanopi. #1 menunggu di seberang meja — ketuk tiket lain untuk ganti. Bar = kesabaran.',
+          targets: ['counter-tickets'],
+          label: '',
+          primary: LANJUT,
+        }),
+      },
+      {
+        modal: 'kioskCounter',
+        view: () => ({
+          title: 'Kantong Plastik & Bungkus',
+          emoji: '🛍️',
+          text: 'Ambil Kantong Plastik, ketuk keranjang yang dipesan, lalu tekan BUNGKUS begitu isinya pas!',
+          targets: ['counter-bag-btn'],
+          extra: ['counter-serve'],
+          label: '',
+          primary: LANJUT,
+        }),
+      },
+      {
+        modal: 'kioskCounter',
+        view: (s) => {
+          const joko = s.progress.workers.seller.hired && s.progress.workers.seller.active;
+          return {
+            title: 'Kios Ikut Tier',
+            emoji: '🏪',
+            text:
+              'Tier Kios: Kayu 3 tiket → Buah Lebar 4 (+10%) → Pasar Mini Tropis 5 (+25%). ' + (joko ? 'Joko aktif ikut membungkus!' : 'Joko (Lv. 5) bisa bantu bungkus!'),
+            targets: ['counter-tier'],
+            extra: joko ? ['counter-joko'] : [],
+            label: '',
+            primary: MENGERTI,
+          };
+        },
+      },
+    ],
+  },
   highlight_almanac_achievements: {
     trigger: (s) => s.progress.dayCount >= 2 || achievementsClaimable(s.progress, s.farm) > 0,
     used: (s) => s.progress.achClaimed.length > 0,
@@ -867,6 +932,8 @@ const OTHER_MODALS: ModalId[] = [
   'fastTravel',
   'hireWorker',
   'workers',
+  // v1.18 — Mode Etalase Kios (panduan lain menunggu; langkah panduan etalase boleh di dalamnya)
+  'kioskCounter',
 ];
 
 /** penghalang keras: panduan apa pun disembunyikan (antrean & langkah tetap berjalan).
